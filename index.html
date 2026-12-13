@@ -1,0 +1,356 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="NeuroGate Studio is an offline neuroscience and artificial intelligence laboratory with deterministic synthetic data.">
+  <title>NeuroGate Studio</title>
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to main content</a>
+  <div id="liveStatus" class="sr-only" aria-live="polite" aria-atomic="true"></div>
+
+  <header class="app-header">
+    <div class="shell header-inner">
+      <div class="title-row">
+        <h1>NeuroGate Studio</h1>
+        <div class="header-actions" role="group" aria-label="Application actions">
+          <button type="button" id="themeToggle" class="button secondary" aria-pressed="true">Light theme</button>
+          <button type="button" id="saveButton" class="button secondary">Save lab</button>
+          <button type="button" id="bookmarkButton" class="button secondary" aria-label="Bookmark laboratory state in the URL">Bookmark</button>
+          <button type="button" id="exportButton" class="button secondary">Export JSON</button>
+          <button type="button" id="printButton" class="button primary">Print summary</button>
+        </div>
+      </div>
+      <nav class="primary-nav" aria-label="Primary">
+        <a href="#biophysics">Biophysics lab</a>
+        <a href="#decoder">SNN versus ANN</a>
+        <a href="#lab-report">Lab report</a>
+      </nav>
+    </div>
+  </header>
+
+  <div class="shell boundary-shell">
+    <div class="boundary" role="note" aria-label="Educational and non-medical boundary">
+      <strong>Educational and non-medical boundary.</strong>
+      All waveforms and spike trains are deterministic synthetic teaching signals generated in this browser. NeuroGate Studio is not a medical device, does not diagnose any condition, and must not be used as a clinical EEG or patient-monitoring tool.
+    </div>
+  </div>
+
+  <main id="main" tabindex="-1">
+    <section id="biophysics" class="shell bench-section" aria-labelledby="bioTitle">
+      <div class="section-heading">
+        <h2 id="bioTitle">Biophysical neuron and conductance lab</h2>
+        <div class="section-actions">
+          <button type="button" id="resetBiophysics" class="button secondary">Reset neuron</button>
+        </div>
+      </div>
+
+      <div class="bio-layout">
+        <aside class="panel control-panel" aria-label="Neuron controls">
+          <fieldset class="segmented-control">
+            <legend>Neuron model</legend>
+            <label>
+              <input type="radio" name="neuronModel" value="hh" checked>
+              <span>Hodgkin-Huxley</span>
+            </label>
+            <label>
+              <input type="radio" name="neuronModel" value="izh">
+              <span>Izhikevich</span>
+            </label>
+          </fieldset>
+
+          <div id="hhControls" class="control-stack">
+            <div class="control-group">
+              <label for="hhPreset">Channel state preset</label>
+              <select id="hhPreset">
+                <option value="healthy">Healthy</option>
+                <option value="ttx">TTX partial Na+ block</option>
+                <option value="tea">TEA partial K+ block</option>
+                <option value="hyperexcitable">Hyperexcitable</option>
+              </select>
+            </div>
+            <div class="slider-row">
+              <label for="iExt">Injected current <output id="iExtValue" for="iExt">10.0 uA/cm^2</output></label>
+              <input id="iExt" type="range" min="0" max="30" step="0.5" value="10">
+            </div>
+            <div class="slider-row">
+              <label for="gNa">Sodium conductance <output id="gNaValue" for="gNa">120 mS/cm^2</output></label>
+              <input id="gNa" type="range" min="40" max="160" step="1" value="120">
+            </div>
+            <div class="slider-row">
+              <label for="gK">Potassium conductance <output id="gKValue" for="gK">36 mS/cm2</output></label>
+              <input id="gK" type="range" min="10" max="60" step="0.5" value="36">
+            </div>
+            <div class="slider-row">
+              <label for="gL">Leak conductance <output id="gLValue" for="gL">0.30 mS/cm^2</output></label>
+              <input id="gL" type="range" min="0.1" max="1" step="0.01" value="0.3">
+            </div>
+            <div class="slider-row">
+              <label for="q10">Temperature factor <output id="q10Value" for="q10">1.00 Q10</output></label>
+              <input id="q10" type="range" min="0.5" max="3" step="0.05" value="1">
+            </div>
+          </div>
+
+          <div id="izhControls" class="control-stack" hidden>
+            <div class="control-group">
+              <label for="izhRegime">Cortical firing regime</label>
+              <select id="izhRegime">
+                <option value="RS">Regular Spiking</option>
+                <option value="FS">Fast Spiking</option>
+                <option value="IB">Intrinsically Bursting</option>
+                <option value="CH">Chattering</option>
+                <option value="LTS">Low-Threshold Spiking</option>
+              </select>
+            </div>
+            <div class="slider-row">
+              <label for="izhCurrent">Injected current <output id="izhCurrentValue" for="izhCurrent">10.0 arbitrary units</output></label>
+              <input id="izhCurrent" type="range" min="0" max="20" step="0.5" value="10">
+            </div>
+          </div>
+
+          <details class="note-block">
+            <summary>What is being integrated</summary>
+            <p>The Hodgkin-Huxley bench integrates four coupled ordinary differential equations with fixed-step RK4. The Izhikevich bench integrates a two-equation cortical reduction and resets the membrane variable after each threshold crossing.</p>
+          </details>
+        </aside>
+
+        <div class="plot-column">
+          <article class="panel plot-panel" aria-labelledby="voltagePlotTitle">
+            <div class="panel-heading">
+              <h3 id="voltagePlotTitle">Membrane voltage</h3>
+              <output id="voltageMeta" class="plot-meta">RK4, 0.010 ms step</output>
+            </div>
+            <div id="voltagePlot" class="svg-plot tall" role="img" aria-label="Membrane voltage trace with spike markers"></div>
+          </article>
+
+          <article class="panel plot-panel" aria-labelledby="statePlotTitle">
+            <div class="panel-heading">
+              <h3 id="statePlotTitle">Gating variables</h3>
+              <output id="stateMeta" class="plot-meta">m, h, n</output>
+            </div>
+            <div id="statePlot" class="svg-plot" role="img" aria-label="Neuron state variables over time"></div>
+          </article>
+        </div>
+
+        <aside class="panel readout-panel" aria-label="Live neuron measurements">
+          <h3>Live measurements</h3>
+          <dl class="measurement-list">
+            <div><dt>Resting potential</dt><dd id="restingReadout">-65.0 mV</dd></div>
+            <div><dt>Peak voltage</dt><dd id="peakReadout">0.0 mV</dd></div>
+            <div><dt>Undershoot</dt><dd id="undershootReadout">0.0 mV</dd></div>
+            <div><dt>Spike count</dt><dd id="spikeReadout">0</dd></div>
+            <div><dt>First spike</dt><dd id="firstSpikeReadout">none</dd></div>
+          </dl>
+          <div class="equation-panel">
+            <h3>Equation reference</h3>
+            <p><code>Cm dV/dt = Iext - INa - IK - IL</code></p>
+            <p><code>INa = gNa m^3 h (V - ENa)</code></p>
+            <p><code>IK = gK n^4 (V - EK)</code></p>
+            <p><code>dv/dt = 0.04v^2 + 5v + 140 - u + I</code></p>
+          </div>
+        </aside>
+      </div>
+
+      <div class="bio-secondary-grid">
+        <article class="panel" aria-labelledby="stdpTitle">
+          <div class="panel-heading">
+            <h3 id="stdpTitle">Spike-timing-dependent plasticity</h3>
+            <output id="stdpValue" class="plot-meta">Delta t = 10 ms</output>
+          </div>
+          <div class="inline-controls">
+            <label for="stdpDt">Pairing offset</label>
+            <input id="stdpDt" type="range" min="-60" max="60" step="1" value="10">
+            <label for="stdpReps">Pairings</label>
+            <input id="stdpReps" type="range" min="10" max="120" step="5" value="60">
+          </div>
+          <div class="split-plots">
+            <div id="stdpPlot" class="svg-plot small" role="img" aria-label="STDP weight change curve"></div>
+            <div id="stdpWeightPlot" class="svg-plot small" role="img" aria-label="Synaptic weight evolution across pairings"></div>
+          </div>
+        </article>
+
+        <article class="panel" aria-labelledby="fiTitle">
+          <div class="panel-heading">
+            <h3 id="fiTitle">Firing-rate curves and regimes</h3>
+            <output id="fiMeta" class="plot-meta">F-I curve</output>
+          </div>
+          <div class="split-plots">
+            <div id="fiPlot" class="svg-plot small" role="img" aria-label="Hodgkin-Huxley firing rate versus injected current"></div>
+            <div id="regimePlot" class="svg-plot small" role="img" aria-label="Izhikevich firing regime comparison"></div>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <section id="decoder" class="shell bench-section" aria-labelledby="decoderTitle">
+      <div class="section-heading">
+        <h2 id="decoderTitle">SNN versus ANN neural signal decoder</h2>
+        <div class="section-actions">
+          <button type="button" id="trainBoth" class="button primary">Train both models</button>
+          <button type="button" id="resetDecoder" class="button secondary">Reset experiment</button>
+        </div>
+      </div>
+
+      <div class="decoder-layout">
+        <aside class="panel control-panel" aria-label="Decoder controls">
+          <div class="control-group">
+            <label for="classSelect">Synthetic signal class</label>
+            <select id="classSelect">
+              <option value="0">Alpha Rest</option>
+              <option value="1">Sleep Spindle</option>
+              <option value="2">Motor Imagery</option>
+              <option value="3">Rhythmic Spike-Wave</option>
+            </select>
+          </div>
+          <div class="slider-row">
+            <label for="sampleIndex">Sample index <output id="sampleIndexValue" for="sampleIndex">0</output></label>
+            <input id="sampleIndex" type="range" min="0" max="23" step="1" value="0">
+          </div>
+          <div class="slider-row">
+            <label for="snrControl">Preview noise <output id="snrValue" for="snrControl">30 dB SNR</output></label>
+            <input id="snrControl" type="range" min="-5" max="30" step="1" value="30">
+          </div>
+          <div class="control-group">
+            <label for="encodingSelect">SNN input encoding</label>
+            <select id="encodingSelect">
+              <option value="rate">Rate encoding</option>
+              <option value="latency">Latency encoding</option>
+            </select>
+          </div>
+
+          <div class="training-progress" role="group" aria-label="Training progress">
+            <div class="progress-line"><span>SNN</span><div class="progress-track"><div id="snnProgress" class="progress-fill" role="progressbar" aria-label="SNN training progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"></div></div><output id="snnProgressText">0%</output></div>
+            <div class="progress-line"><span>ANN</span><div class="progress-track"><div id="annProgress" class="progress-fill ann" role="progressbar" aria-label="ANN training progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"></div></div><output id="annProgressText">0%</output></div>
+          </div>
+
+          <fieldset class="segmented-control compact">
+            <legend>Lesion mode</legend>
+            <label>
+              <input type="radio" name="lesionMode" value="random" checked>
+              <span>Random</span>
+            </label>
+            <label>
+              <input type="radio" name="lesionMode" value="top-active">
+              <span>Top active</span>
+            </label>
+          </fieldset>
+          <div class="slider-row lesion-slider">
+            <label for="lesionFraction">Silenced hidden neurons <output id="lesionValue" for="lesionFraction">0%</output></label>
+            <input id="lesionFraction" type="range" min="0" max="0.6" step="0.05" value="0">
+          </div>
+
+          <details class="note-block">
+            <summary>Energy accounting</summary>
+            <p>ANN energy uses dense multiply-accumulate operations. SNN energy counts only spike-triggered synaptic operations from the emitted input and hidden events. Random lesions use fixed seed 51, so the curve is a reproducible illustrative slice rather than a confidence interval. The constants are educational estimates and are printed beside every reported ratio.</p>
+          </details>
+        </aside>
+
+        <div class="decoder-center">
+          <article class="panel plot-panel" aria-labelledby="waveformTitle">
+            <div class="panel-heading">
+              <h3 id="waveformTitle">Synthetic multichannel waveform</h3>
+              <output id="waveformMeta" class="plot-meta">Alpha Rest, sample 0</output>
+            </div>
+            <div id="waveformPlot" class="svg-plot" role="img" aria-label="Four channel synthetic neural waveform"></div>
+          </article>
+
+          <article class="panel plot-panel" aria-labelledby="rasterTitle">
+            <div class="panel-heading">
+              <h3 id="rasterTitle">Input spike train and SNN hidden raster</h3>
+              <output id="rasterMeta" class="plot-meta">24 synthetic neurons</output>
+            </div>
+            <div class="raster-grid">
+              <div id="inputRasterPlot" class="raster-plot" role="img" aria-label="Synthetic input spike raster"></div>
+              <div id="hiddenRasterPlot" class="raster-plot" role="img" aria-label="SNN hidden spike raster under the current lesion"></div>
+            </div>
+          </article>
+
+          <article class="panel plot-panel" aria-labelledby="lossTitle">
+            <div class="panel-heading">
+              <h3 id="lossTitle">Training loss</h3>
+              <output id="trainingStatus" class="plot-meta">Not trained</output>
+            </div>
+            <div id="lossPlot" class="svg-plot small-wide" role="img" aria-label="SNN and ANN training loss curves"></div>
+          </article>
+        </div>
+
+        <aside class="panel results-panel" aria-label="Model comparison results">
+          <h3>Live comparison</h3>
+          <div class="accuracy-table-wrap">
+            <table class="metric-table">
+              <caption>Held-out test accuracy</caption>
+              <thead><tr><th scope="col">Model</th><th scope="col">Clean</th><th scope="col">Current lesion</th></tr></thead>
+              <tbody>
+                <tr><th scope="row">LIF-SNN</th><td id="snnAccuracy">not trained</td><td id="snnLesionAccuracy">not trained</td></tr>
+                <tr><th scope="row">MLP-ANN</th><td id="annAccuracy">not trained</td><td id="annLesionAccuracy">not trained</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <dl class="measurement-list compact-list">
+            <div><dt>SNN synaptic operations</dt><dd id="snnOps">0</dd></div>
+            <div><dt>ANN dense MACs</dt><dd id="annOps">0</dd></div>
+            <div><dt>Energy ratio</dt><dd id="energyRatio">not trained</dd></div>
+          </dl>
+          <p id="energyFormula" class="formula-note">ANN pJ = MACs x 3.7. SNN pJ = SOPs x 0.9.</p>
+          <div id="noiseSweepPlot" class="svg-plot mini" role="img" aria-label="Noise robustness sweep"></div>
+          <div id="lesionCurvePlot" class="svg-plot mini" role="img" aria-label="Lesion accuracy curve"></div>
+        </aside>
+      </div>
+
+      <div class="decoder-secondary-grid">
+        <article class="panel" aria-labelledby="confusionTitle">
+          <div class="panel-heading">
+            <h3 id="confusionTitle">Confusion matrices</h3>
+            <output id="confusionMeta" class="plot-meta">Held-out synthetic test set</output>
+          </div>
+          <div class="matrix-grid">
+            <div id="snnConfusion" class="confusion-wrap"></div>
+            <div id="annConfusion" class="confusion-wrap"></div>
+          </div>
+        </article>
+
+        <article class="panel" aria-labelledby="featureTitle">
+          <div class="panel-heading">
+            <h3 id="featureTitle">Feature attribution</h3>
+            <output id="featureMeta" class="plot-meta">Mean absolute probability change</output>
+          </div>
+          <div id="featureAttributionPlot" class="feature-bars" role="img" aria-label="Feature attribution bars for the current lesion state"></div>
+        </article>
+      </div>
+    </section>
+
+    <section id="lab-report" class="shell bench-section" aria-labelledby="reportTitle">
+      <div class="section-heading">
+        <h2 id="reportTitle">Deterministic lab report</h2>
+        <div class="section-actions">
+          <button type="button" id="recomputeReport" class="button secondary">Recompute report</button>
+        </div>
+      </div>
+      <div class="report-grid">
+        <article class="panel report-panel" aria-labelledby="summaryTitle">
+          <h3 id="summaryTitle">Measured summary</h3>
+          <div id="reportSummary" class="report-summary"></div>
+        </article>
+        <article class="panel report-panel" aria-labelledby="methodTitle">
+          <h3 id="methodTitle">Method and authorship</h3>
+          <p>NeuroGate Studio runs entirely in the browser with no network calls, external fonts, analytics, patient recordings, or runtime dependencies. The same ES modules power the browser application and the deterministic Node test suite.</p>
+          <p>Honest AI disclosure. Devin SWE-2.1 in T3 Code generated the implementation, documentation, tests, and this submission text under human direction. The scientific behavior is checked by deterministic automated tests and by the live equations and plots in this page.</p>
+          <p>The dataset is synthetic and class-balanced by construction. Its purpose is education about decoding methodology, spike computation, energy accounting, and lesion tolerance. It is not evidence of clinical performance.</p>
+        </article>
+      </div>
+    </section>
+  </main>
+
+  <footer class="app-footer">
+    <div class="shell footer-inner">
+      <p>NeuroGate Studio. Offline educational neuroscience and artificial intelligence laboratory.</p>
+      <p>MIT license. Public Git identity draarivpatel-ui.</p>
+    </div>
+  </footer>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,561 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync, existsSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import {
+  HH_PRESETS,
+  IZHIKEVICH_REGIMES,
+  compareIzhikevichRegimes,
+  hhFICurve,
+  hhRates,
+  measureHHRestingPotential,
+  rk4StepHH,
+  simulateHH,
+  simulateIzhikevich,
+  simulateSTDPWeightEvolution,
+  stdpCurve,
+  stdpDeltaW
+} from '../src/biophysics.js';
+
+import {
+  FEATURE_NAMES,
+  NEUROAI_CONSTANTS,
+  SIGNAL_CLASSES,
+  compareEnergy,
+  encodeLatency,
+  encodeRate,
+  evaluateClassifier,
+  evaluateLesionCurve,
+  evaluateNoiseSweep,
+  featureAttribution,
+  fitMinMaxNormalizer,
+  generateDataset,
+  generateSyntheticSample,
+  predictMLP,
+  predictSNN,
+  regenerateLike,
+  selectLesionIndices,
+  trainMLP,
+  trainSNN
+} from '../src/neuroai.js';
+
+const root = fileURLToPath(new URL('..', import.meta.url));
+const dataset = generateDataset({ samplesPerClass: 24 });
+const mlp = trainMLP(dataset.train, { epochs: 420 });
+const snn = trainSNN(dataset.train, { epochs: 160 });
+const cleanSnn = evaluateClassifier(snn, dataset.test);
+const cleanAnn = evaluateClassifier(mlp, dataset.test);
+const energy = compareEnergy(snn, mlp, dataset.test);
+
+function classMean(classIndex, featureIndex, rows = dataset.train) {
+  const selected = rows.filter((sample) => sample.classIndex === classIndex);
+  return selected.reduce((sum, sample) => sum + sample.features[featureIndex], 0) / selected.length;
+}
+
+test('HH resting potential stays near -65 mV with no injected current', () => {
+  const resting = measureHHRestingPotential({}, { duration: 60, dt: 0.01 });
+  assert.ok(Math.abs(resting + 65) < 1.0, `resting potential ${resting}`);
+});
+
+test('HH model does not spike without injected current', () => {
+  const sim = simulateHH({ iExt: 0 }, { duration: 90, dt: 0.01 });
+  assert.equal(sim.spikeCount, 0);
+});
+
+test('HH action potential peak exceeds +20 mV', () => {
+  const sim = simulateHH({ iExt: 10 }, { duration: 90, dt: 0.01 });
+  assert.ok(sim.maxV > 20, `peak ${sim.maxV}`);
+});
+
+test('HH spike train includes a hyperpolarization undershoot below rest', () => {
+  const sim = simulateHH({ iExt: 10 }, { duration: 90, dt: 0.01 });
+  assert.ok(sim.postPeakMin < -70, `undershoot ${sim.postPeakMin}`);
+});
+
+test('HH healthy preset produces repeated spikes at 10 uA/cm2', () => {
+  const sim = simulateHH({ iExt: 10, ...HH_PRESETS.healthy }, { duration: 90, dt: 0.01 });
+  assert.ok(sim.spikeCount >= 4, `spike count ${sim.spikeCount}`);
+});
+
+test('TTX partial sodium block eliminates spikes at the same drive', () => {
+  const sim = simulateHH({ iExt: 10, ...HH_PRESETS.ttx }, { duration: 90, dt: 0.01 });
+  assert.equal(sim.spikeCount, 0);
+  assert.ok(sim.maxV < 0, `blocked peak ${sim.maxV}`);
+});
+
+test('TEA potassium block alters repolarization while preserving excitability', () => {
+  const sim = simulateHH({ iExt: 10, ...HH_PRESETS.tea }, { duration: 90, dt: 0.01 });
+  assert.ok(sim.spikeCount > 0);
+  assert.ok(sim.maxV > 20);
+});
+
+test('hyperexcitable preset keeps a strong action potential waveform', () => {
+  const sim = simulateHH({ iExt: 10, ...HH_PRESETS.hyperexcitable }, { duration: 90, dt: 0.01 });
+  assert.ok(sim.spikeCount > 0);
+  assert.ok(sim.maxV > 20);
+});
+
+test('RK4 timestep convergence keeps first spike time stable', () => {
+  const fine = simulateHH({ iExt: 10 }, { duration: 90, dt: 0.01 });
+  const coarse = simulateHH({ iExt: 10 }, { duration: 90, dt: 0.02 });
+  assert.ok(Math.abs(fine.firstSpikeTime - coarse.firstSpikeTime) < 0.01);
+});
+
+test('RK4 timestep convergence keeps spike peak and count stable', () => {
+  const fine = simulateHH({ iExt: 10 }, { duration: 90, dt: 0.01 });
+  const coarse = simulateHH({ iExt: 10 }, { duration: 90, dt: 0.02 });
+  assert.equal(fine.spikeCount, coarse.spikeCount);
+  assert.ok(Math.abs(fine.maxV - coarse.maxV) < 0.05);
+});
+
+test('HH gating variables remain bounded between zero and one', () => {
+  const sim = simulateHH({ iExt: 15 }, { duration: 60, dt: 0.01 });
+  for (const gate of ['m', 'h', 'n']) {
+    assert.ok(Math.min(...sim.gates[gate]) >= 0);
+    assert.ok(Math.max(...sim.gates[gate]) <= 1);
+  }
+});
+
+test('HH rate equations have finite values near voltage singularities', () => {
+  for (const voltage of [-65, -55, -40, 0, 30]) {
+    const rates = hhRates(voltage, 1);
+    for (const value of Object.values(rates)) assert.ok(Number.isFinite(value));
+  }
+});
+
+test('single RK4 step returns finite state values', () => {
+  const next = rk4StepHH({ v: -65, m: 0.05, h: 0.6, n: 0.32 }, 0.01, { iExt: 10 });
+  assert.ok(Object.values(next).every(Number.isFinite));
+});
+
+test('temperature Q10 acceleration shortens first spike latency', () => {
+  const normal = simulateHH({ iExt: 10, q10: 1 }, { duration: 90, dt: 0.01 });
+  const warm = simulateHH({ iExt: 10, q10: 2 }, { duration: 90, dt: 0.01 });
+  assert.ok(warm.firstSpikeTime < normal.firstSpikeTime);
+});
+
+test('HH F-I curve rises with stronger injected current', () => {
+  const curve = hhFICurve({}, [6, 10, 20], { duration: 180, dt: 0.02 });
+  assert.ok(curve[2].rateHz > curve[1].rateHz);
+  assert.ok(curve[1].rateHz >= curve[0].rateHz);
+});
+
+test('all five Izhikevich regimes are available with canonical parameters', () => {
+  assert.deepEqual(Object.keys(IZHIKEVICH_REGIMES).sort(), ['CH', 'FS', 'IB', 'LTS', 'RS']);
+});
+
+test('Izhikevich fast spiking has a higher rate than regular spiking', () => {
+  const rs = simulateIzhikevich('RS', { duration: 400 });
+  const fs = simulateIzhikevich('FS', { duration: 400 });
+  assert.ok(fs.spikeRateHz > rs.spikeRateHz, `${fs.spikeRateHz} vs ${rs.spikeRateHz}`);
+});
+
+test('Izhikevich fast spiking has a shorter mean interval than regular spiking', () => {
+  const rs = simulateIzhikevich('RS', { duration: 400 });
+  const fs = simulateIzhikevich('FS', { duration: 400 });
+  assert.ok(fs.meanISI < rs.meanISI);
+});
+
+test('Izhikevich chattering produces detected bursts', () => {
+  const ch = simulateIzhikevich('CH', { duration: 400 });
+  assert.ok(ch.burstCount > 0);
+  assert.ok(ch.coefficientVariation > 0.8);
+});
+
+test('Izhikevich intrinsically bursting starts with a compact spike cluster', () => {
+  const ib = simulateIzhikevich('IB', { duration: 400 });
+  assert.ok(ib.isis[0] < 5);
+  assert.ok(ib.maxToMinISIRatio > 5);
+});
+
+test('Izhikevich regular and fast spiking are more regular than chattering', () => {
+  const all = compareIzhikevichRegimes({ duration: 400 });
+  assert.ok(all.RS.coefficientVariation < all.CH.coefficientVariation);
+  assert.ok(all.FS.coefficientVariation < all.CH.coefficientVariation);
+});
+
+test('Izhikevich low-threshold spiking produces a distinct finite train', () => {
+  const lts = simulateIzhikevich('LTS', { duration: 400 });
+  assert.ok(lts.spikeCount > 5);
+  assert.ok(Number.isFinite(lts.spikeRateHz));
+  assert.notEqual(lts.spikeRateHz, simulateIzhikevich('RS', { duration: 400 }).spikeRateHz);
+});
+
+test('STDP causal pairing produces LTP', () => {
+  assert.ok(stdpDeltaW(10) > 0);
+});
+
+test('STDP anti-causal pairing produces LTD', () => {
+  assert.ok(stdpDeltaW(-10) < 0);
+});
+
+test('STDP exactly simultaneous pairing is neutral', () => {
+  assert.equal(stdpDeltaW(0), 0);
+});
+
+test('STDP positive branch decays exponentially', () => {
+  const ratio = stdpDeltaW(20) / stdpDeltaW(10);
+  assert.ok(Math.abs(ratio - Math.exp(-0.5)) < 1e-12);
+});
+
+test('STDP negative branch decays exponentially', () => {
+  const ratio = stdpDeltaW(-20) / stdpDeltaW(-10);
+  assert.ok(Math.abs(ratio - Math.exp(-0.5)) < 1e-12);
+});
+
+test('STDP magnitude is larger near zero on the causal branch', () => {
+  assert.ok(stdpDeltaW(5) > stdpDeltaW(40));
+});
+
+test('STDP repeated causal pairings increase synaptic weight', () => {
+  const run = simulateSTDPWeightEvolution({ deltaT: 10, repetitions: 30 });
+  assert.ok(run.finalWeight > run.weights[0]);
+});
+
+test('STDP repeated anti-causal pairings decrease synaptic weight', () => {
+  const run = simulateSTDPWeightEvolution({ deltaT: -10, repetitions: 30 });
+  assert.ok(run.finalWeight < run.weights[0]);
+});
+
+test('STDP curve covers the requested plus and minus 60 ms window', () => {
+  const curve = stdpCurve({}, { min: -60, max: 60, step: 1 });
+  assert.equal(curve[0].deltaT, -60);
+  assert.equal(curve.at(-1).deltaT, 60);
+  assert.ok(curve.length >= 120);
+});
+
+test('synthetic sample generation is exactly reproducible for the same seed', () => {
+  const a = generateSyntheticSample(2, 5, { snrDb: 20 });
+  const b = generateSyntheticSample(2, 5, { snrDb: 20 });
+  assert.deepEqual(a.features, b.features);
+  assert.deepEqual(a.waveform, b.waveform);
+  assert.deepEqual(a.spikeTrain, b.spikeTrain);
+});
+
+test('different synthetic sample seeds produce different waveforms', () => {
+  const a = generateSyntheticSample(0, 0);
+  const b = generateSyntheticSample(0, 1);
+  assert.notDeepEqual(a.waveform, b.waveform);
+});
+
+test('dataset has stratified train and held-out test splits', () => {
+  assert.equal(dataset.train.length, 64);
+  assert.equal(dataset.test.length, 32);
+  for (let classIndex = 0; classIndex < 4; classIndex += 1) {
+    assert.equal(dataset.train.filter((sample) => sample.classIndex === classIndex).length, 16);
+    assert.equal(dataset.test.filter((sample) => sample.classIndex === classIndex).length, 8);
+  }
+});
+
+test('synthetic dataset contains the four required scientific classes', () => {
+  assert.deepEqual(SIGNAL_CLASSES.map((item) => item.key), [
+    'alpha_rest',
+    'sleep_spindle',
+    'motor_imagery',
+    'rhythmic_spike_wave'
+  ]);
+});
+
+test('waveform dimensions match the configured channels and duration', () => {
+  const sample = generateSyntheticSample(0, 0);
+  assert.equal(sample.waveform.length, NEUROAI_CONSTANTS.channels);
+  assert.equal(sample.waveform[0].length, NEUROAI_CONSTANTS.fs * NEUROAI_CONSTANTS.duration);
+});
+
+test('spike train dimensions match the configured neurons and bins', () => {
+  const sample = generateSyntheticSample(0, 0);
+  assert.equal(sample.spikeTrain.length, NEUROAI_CONSTANTS.neurons);
+  assert.equal(sample.spikeTrain[0].length, NEUROAI_CONSTANTS.bins);
+});
+
+test('feature extraction returns ten finite interpretable features', () => {
+  const sample = generateSyntheticSample(1, 2);
+  assert.equal(sample.features.length, FEATURE_NAMES.length);
+  assert.equal(sample.features.length, 10);
+  assert.ok(sample.features.every(Number.isFinite));
+});
+
+test('alpha rest has stronger alpha relative power than spike-wave', () => {
+  assert.ok(classMean(0, 0) > classMean(3, 0) + 0.3);
+});
+
+test('sleep spindle has stronger sigma relative power than alpha rest', () => {
+  assert.ok(classMean(1, 1) > classMean(0, 1) + 0.3);
+});
+
+test('motor imagery has stronger mu suppression than alpha rest', () => {
+  assert.ok(classMean(2, 4) < classMean(0, 4) - 1.0);
+});
+
+test('motor imagery has stronger beta rebound than alpha rest', () => {
+  assert.ok(classMean(2, 5) > classMean(0, 5) + 1.0);
+});
+
+test('rhythmic spike-wave has stronger 3-4 Hz power than other classes', () => {
+  const spikeWave = classMean(3, 2);
+  for (const classIndex of [0, 1, 2]) assert.ok(spikeWave > classMean(classIndex, 2) + 0.2);
+});
+
+test('lower SNR regeneration changes waveform noise while preserving shape metadata', () => {
+  const clean = generateSyntheticSample(0, 0, { snrDb: 30 });
+  const noisy = regenerateLike(clean, 0);
+  assert.equal(noisy.classIndex, clean.classIndex);
+  assert.equal(noisy.sampleIndex, clean.sampleIndex);
+  assert.notDeepEqual(noisy.waveform, clean.waveform);
+});
+
+test('rate encoding produces deterministic nonzero spike events', () => {
+  const mm = fitMinMaxNormalizer(dataset.train);
+  const encoded = encodeRate(dataset.test[0].features, mm, NEUROAI_CONSTANTS.snnTimeSteps, 1.2);
+  assert.equal(encoded.signal.length, NEUROAI_CONSTANTS.snnTimeSteps);
+  assert.ok(encoded.ratesHz.every((rate) => rate >= 20 && rate <= 120));
+  assert.ok(encoded.signal.every((row) => row.every((value) => value === 0 || value === 1.2)));
+  assert.ok(encoded.inputEvents > 0);
+  assert.equal(encoded.inputEvents, encoded.spikeCounts.reduce((a, b) => a + b, 0));
+  assert.deepEqual(encoded, encodeRate(dataset.test[0].features, mm, NEUROAI_CONSTANTS.snnTimeSteps, 1.2));
+});
+
+test('latency encoding produces one spike per input feature', () => {
+  const mm = fitMinMaxNormalizer(dataset.train);
+  const encoded = encodeLatency(dataset.test[0].features, mm, NEUROAI_CONSTANTS.snnTimeSteps, 1.2);
+  assert.equal(encoded.expectedEvents.reduce((a, b) => a + b, 0), FEATURE_NAMES.length);
+  const spikes = encoded.signal.flat().filter((value) => value > 0).length;
+  assert.equal(spikes, FEATURE_NAMES.length);
+});
+
+test('MLP training converges on the training split', () => {
+  const evaluation = evaluateClassifier(mlp, dataset.train);
+  assert.ok(evaluation.accuracy >= 0.85, `train accuracy ${evaluation.accuracy}`);
+});
+
+test('MLP reaches at least 85 percent held-out test accuracy', () => {
+  assert.ok(cleanAnn.accuracy >= 0.85, `test accuracy ${cleanAnn.accuracy}`);
+});
+
+test('MLP cross-entropy loss decreases during deterministic training', () => {
+  assert.ok(mlp.history.at(-1).loss < mlp.history[0].loss);
+  assert.ok(mlp.history.at(-1).accuracy >= mlp.history[0].accuracy);
+});
+
+test('SNN training converges on the training split', () => {
+  const evaluation = evaluateClassifier(snn, dataset.train);
+  assert.ok(evaluation.accuracy >= 0.85, `train accuracy ${evaluation.accuracy}`);
+});
+
+test('SNN reaches at least 85 percent held-out test accuracy', () => {
+  assert.ok(cleanSnn.accuracy >= 0.85, `test accuracy ${cleanSnn.accuracy}`);
+});
+
+test('SNN surrogate training loss decreases during deterministic training', () => {
+  assert.ok(snn.history.at(-1).loss < snn.history[0].loss);
+  assert.ok(snn.history.at(-1).accuracy >= snn.history[0].accuracy);
+});
+
+test('latency-encoded SNN also reaches at least 85 percent test accuracy', () => {
+  const latencyModel = trainSNN(dataset.train, { epochs: 160, encoding: 'latency' });
+  const evaluation = evaluateClassifier(latencyModel, dataset.test);
+  assert.ok(evaluation.accuracy >= 0.85, `latency accuracy ${evaluation.accuracy}`);
+});
+
+test('MLP prediction probabilities form a normalized distribution', () => {
+  const out = predictMLP(mlp, dataset.test[0].features);
+  const total = out.probabilities.reduce((a, b) => a + b, 0);
+  assert.ok(Math.abs(total - 1) < 1e-9);
+});
+
+test('SNN prediction probabilities form a normalized distribution', () => {
+  const out = predictSNN(snn, dataset.test[0].features);
+  const total = out.probabilities.reduce((a, b) => a + b, 0);
+  assert.ok(Math.abs(total - 1) < 1e-9);
+});
+
+test('SNN hidden raster has the configured time and neuron dimensions', () => {
+  const out = predictSNN(snn, dataset.test[0].features);
+  assert.equal(out.raster.length, NEUROAI_CONSTANTS.snnTimeSteps);
+  assert.equal(out.raster[0].length, NEUROAI_CONSTANTS.hiddenSize);
+});
+
+test('confusion matrices count every held-out sample exactly once', () => {
+  for (const evaluation of [cleanSnn, cleanAnn]) {
+    const total = evaluation.confusion.flat().reduce((a, b) => a + b, 0);
+    assert.equal(total, dataset.test.length);
+  }
+});
+
+test('ANN dense MAC count matches the transparent architectural formula', () => {
+  const expected = NEUROAI_CONSTANTS.inputSize * NEUROAI_CONSTANTS.hiddenSize + NEUROAI_CONSTANTS.hiddenSize * NEUROAI_CONSTANTS.outputSize;
+  assert.equal(energy.ann.meanMacs, expected);
+  assert.equal(expected, 224);
+});
+
+test('SNN SOP count is positive and spike dependent', () => {
+  assert.ok(energy.snn.meanSops > 0);
+  assert.equal(energy.snn.meanMacs, 0);
+});
+
+test('energy accounting obeys the published picojoule formula', () => {
+  assert.ok(Math.abs(energy.ann.meanEnergyPicojoules - energy.ann.meanMacs * 3.7) < 1e-9);
+  assert.ok(Math.abs(energy.snn.meanEnergyPicojoules - energy.snn.meanSops * 0.9) < 1e-9);
+});
+
+test('modeled SNN inference is more energy efficient than dense ANN inference', () => {
+  assert.ok(energy.efficiencyRatio > 1, `ratio ${energy.efficiencyRatio}`);
+});
+
+test('noise sweep returns deterministic rows for all requested SNR values', () => {
+  const rows = evaluateNoiseSweep(snn, mlp, dataset.test, [30, 20, 10]);
+  assert.equal(rows.length, 3);
+  assert.deepEqual(rows.map((row) => row.snrDb), [30, 20, 10]);
+});
+
+test('noise sweep keeps clean accuracy at or above the 85 percent target', () => {
+  const rows = evaluateNoiseSweep(snn, mlp, dataset.test, [30, 0]);
+  assert.ok(rows[0].snnAccuracy >= 0.85);
+  assert.ok(rows[0].annAccuracy >= 0.85);
+  assert.ok(rows[1].snnAccuracy <= rows[0].snnAccuracy + 1e-12);
+  assert.ok(rows[1].annAccuracy <= rows[0].annAccuracy + 1e-12);
+});
+
+test('deterministic random lesion curve is monotonic non-increasing for both models', () => {
+  const rows = evaluateLesionCurve(snn, mlp, dataset.train, dataset.test, [0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6], {
+    mode: 'random',
+    seed: NEUROAI_CONSTANTS.lesionSeed
+  });
+  for (let i = 1; i < rows.length; i += 1) {
+    assert.ok(rows[i].snnAccuracy <= rows[i - 1].snnAccuracy + 1e-12, `SNN increase at ${rows[i].fraction}`);
+    assert.ok(rows[i].annAccuracy <= rows[i - 1].annAccuracy + 1e-12, `ANN increase at ${rows[i].fraction}`);
+  }
+});
+
+test('lesion endpoint degrades accuracy relative to the unlesioned baseline', () => {
+  const rows = evaluateLesionCurve(snn, mlp, dataset.train, dataset.test, [0, 0.6], {
+    mode: 'random',
+    seed: NEUROAI_CONSTANTS.lesionSeed
+  });
+  assert.ok(rows[1].snnAccuracy < rows[0].snnAccuracy);
+  assert.ok(rows[1].annAccuracy < rows[0].annAccuracy);
+});
+
+test('top-active ablation selects deterministic high-activity neurons', () => {
+  const first = selectLesionIndices(snn, dataset.train, 0.5, 'top-active', 99, 'snn');
+  const second = selectLesionIndices(snn, dataset.train, 0.5, 'top-active', 99, 'snn');
+  assert.deepEqual(first, second);
+  assert.equal(first.length, 8);
+});
+
+test('random lesion selection is deterministic for a fixed seed', () => {
+  const first = selectLesionIndices(mlp, dataset.train, 0.5, 'random', 123, 'mlp');
+  const second = selectLesionIndices(mlp, dataset.train, 0.5, 'random', 123, 'mlp');
+  assert.deepEqual(first, second);
+  assert.equal(new Set(first).size, first.length);
+});
+
+test('zero lesion fraction selects no hidden neurons', () => {
+  assert.deepEqual(selectLesionIndices(snn, dataset.train, 0, 'random', 1, 'snn'), []);
+  assert.deepEqual(selectLesionIndices(mlp, dataset.train, 0, 'top-active', 1, 'mlp'), []);
+});
+
+test('lesioned SNN hidden raster silences selected neurons', () => {
+  const lesion = selectLesionIndices(snn, dataset.train, 0.5, 'random', 123, 'snn');
+  const out = predictSNN(snn, dataset.test[0].features, { lesionIndices: lesion });
+  for (const index of lesion) assert.equal(out.spikeCounts[index], 0);
+});
+
+test('feature attribution returns one nonnegative value per input feature', () => {
+  const rows = featureAttribution(snn, dataset.test.slice(0, 6));
+  assert.equal(rows.length, FEATURE_NAMES.length);
+  assert.ok(rows.every((row) => row.importance >= 0));
+});
+
+test('feature attribution changes when hidden neurons are lesioned', () => {
+  const lesion = selectLesionIndices(snn, dataset.train, 0.5, 'random', 123, 'snn');
+  const intact = featureAttribution(snn, dataset.test.slice(0, 4));
+  const lesioned = featureAttribution(snn, dataset.test.slice(0, 4), 'snn', { lesionIndices: lesion });
+  assert.notDeepEqual(intact, lesioned);
+});
+
+const runtimeFiles = ['index.html', 'styles.css', 'app.js', 'src/biophysics.js', 'src/neuroai.js'];
+
+test('runtime source files are ASCII clean', () => {
+  for (const file of runtimeFiles) {
+    const text = readFileSync(join(root, file), 'utf8');
+    for (const char of text) assert.ok(char.charCodeAt(0) < 128, `${file} contains non-ASCII ${char.codePointAt(0)}`);
+  }
+});
+
+test('runtime source files contain no external asset, script, font, or network URL', () => {
+  for (const file of runtimeFiles) {
+    const text = readFileSync(join(root, file), 'utf8');
+    const bannedPatterns = [
+      /<script[^>]+src=["']https?:/i,
+      /<link[^>]+href=["']https?:/i,
+      /@import/i,
+      /url\(\s*["']?https?:/i,
+      /\bfetch\s*\(/,
+      /XMLHttpRequest/,
+      /sendBeacon/
+    ];
+    for (const pattern of bannedPatterns) assert.equal(pattern.test(text), false, `${file} matches ${pattern}`);
+    const urls = text.match(/https?:\/\/[^\s"')<>]+/g) || [];
+    assert.deepEqual(urls, [], `${file} external URLs ${urls.join(',')}`);
+  }
+});
+
+test('educational and non-medical boundary is prominent in the HTML', () => {
+  const html = readFileSync(join(root, 'index.html'), 'utf8');
+  assert.match(html, /Educational and non-medical boundary/);
+  assert.match(html, /not a medical device/);
+  assert.match(html, /synthetic teaching signals/);
+});
+
+test('honest AI disclosure is present in the browser application', () => {
+  const html = readFileSync(join(root, 'index.html'), 'utf8');
+  assert.match(html, /Honest AI disclosure/);
+  assert.match(html, /Devin SWE-2\.1 in T3 Code/);
+});
+
+test('HTML includes semantic accessibility landmarks', () => {
+  const html = readFileSync(join(root, 'index.html'), 'utf8');
+  assert.match(html, /<header/);
+  assert.match(html, /<nav/);
+  assert.match(html, /<main/);
+  assert.match(html, /<footer/);
+  assert.match(html, /skip-link/);
+});
+
+test('HTML includes ARIA live status updates and labelled controls', () => {
+  const html = readFileSync(join(root, 'index.html'), 'utf8');
+  assert.match(html, /aria-live="polite"/);
+  assert.match(html, /for="iExt"/);
+  assert.match(html, /aria-label="Neuron controls"/);
+});
+
+test('CSS includes visible focus rings, responsive rules, and print rules', () => {
+  const css = readFileSync(join(root, 'styles.css'), 'utf8');
+  assert.match(css, /:focus-visible/);
+  assert.match(css, /@media \(max-width: 820px\)/);
+  assert.match(css, /@media print/);
+});
+
+test('application includes localStorage, URL hash bookmark, export, and theme code', () => {
+  const js = readFileSync(join(root, 'app.js'), 'utf8');
+  assert.match(js, /localStorage/);
+  assert.match(js, /location\.hash/);
+  assert.match(js, /Blob/);
+  assert.match(js, /dataset\.theme/);
+});
+
+test('package metadata declares zero runtime and development dependencies', () => {
+  const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
+  assert.deepEqual(pkg.dependencies, {});
+  assert.deepEqual(pkg.devDependencies, {});
+  assert.equal(pkg.type, 'module');
+});
+
+test('required project documents exist', () => {
+  for (const file of ['README.md', 'DEVPOST_SUBMISSION_PACK.md', 'LICENSE']) {
+    assert.equal(existsSync(join(root, file)), true, `${file} missing`);
+  }
+});

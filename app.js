@@ -1,0 +1,1306 @@
+import {
+  HH_PRESETS,
+  IZHIKEVICH_REGIMES,
+  compareIzhikevichRegimes,
+  hhFICurve,
+  measureHHRestingPotential,
+  simulateHH,
+  simulateIzhikevich,
+  simulateSTDPWeightEvolution,
+  stdpCurve,
+  stdpDeltaW
+} from './src/biophysics.js';
+
+import {
+  FEATURE_NAMES,
+  NEUROAI_CONSTANTS,
+  SIGNAL_CLASSES,
+  compareEnergy,
+  evaluateClassifier,
+  evaluateLesionCurve,
+  evaluateNoiseSweep,
+  featureAttribution,
+  generateDataset,
+  generateSyntheticSample,
+  predictSNN,
+  selectLesionIndices,
+  trainMLP,
+  trainSNN
+} from './src/neuroai.js';
+
+const $ = (id) => document.getElementById(id);
+const STORAGE_KEY = 'neurogate-studio-state-v1';
+const REPORT_VERSION = 1;
+
+const dom = {
+  themeToggle: $('themeToggle'),
+  saveButton: $('saveButton'),
+  bookmarkButton: $('bookmarkButton'),
+  exportButton: $('exportButton'),
+  printButton: $('printButton'),
+  liveStatus: $('liveStatus'),
+  resetBiophysics: $('resetBiophysics'),
+  hhControls: $('hhControls'),
+  izhControls: $('izhControls'),
+  hhPreset: $('hhPreset'),
+  iExt: $('iExt'),
+  gNa: $('gNa'),
+  gK: $('gK'),
+  gL: $('gL'),
+  q10: $('q10'),
+  iExtValue: $('iExtValue'),
+  gNaValue: $('gNaValue'),
+  gKValue: $('gKValue'),
+  gLValue: $('gLValue'),
+  q10Value: $('q10Value'),
+  izhRegime: $('izhRegime'),
+  izhCurrent: $('izhCurrent'),
+  izhCurrentValue: $('izhCurrentValue'),
+  voltagePlotTitle: $('voltagePlotTitle'),
+  voltageMeta: $('voltageMeta'),
+  voltagePlot: $('voltagePlot'),
+  statePlotTitle: $('statePlotTitle'),
+  stateMeta: $('stateMeta'),
+  statePlot: $('statePlot'),
+  restingReadout: $('restingReadout'),
+  peakReadout: $('peakReadout'),
+  undershootReadout: $('undershootReadout'),
+  spikeReadout: $('spikeReadout'),
+  firstSpikeReadout: $('firstSpikeReadout'),
+  stdpDt: $('stdpDt'),
+  stdpReps: $('stdpReps'),
+  stdpValue: $('stdpValue'),
+  stdpPlot: $('stdpPlot'),
+  stdpWeightPlot: $('stdpWeightPlot'),
+  fiMeta: $('fiMeta'),
+  fiPlot: $('fiPlot'),
+  regimePlot: $('regimePlot'),
+  trainBoth: $('trainBoth'),
+  resetDecoder: $('resetDecoder'),
+  classSelect: $('classSelect'),
+  sampleIndex: $('sampleIndex'),
+  sampleIndexValue: $('sampleIndexValue'),
+  snrControl: $('snrControl'),
+  snrValue: $('snrValue'),
+  encodingSelect: $('encodingSelect'),
+  snnProgress: $('snnProgress'),
+  annProgress: $('annProgress'),
+  snnProgressText: $('snnProgressText'),
+  annProgressText: $('annProgressText'),
+  lesionFraction: $('lesionFraction'),
+  lesionValue: $('lesionValue'),
+  waveformMeta: $('waveformMeta'),
+  waveformPlot: $('waveformPlot'),
+  rasterMeta: $('rasterMeta'),
+  inputRasterPlot: $('inputRasterPlot'),
+  hiddenRasterPlot: $('hiddenRasterPlot'),
+  trainingStatus: $('trainingStatus'),
+  lossPlot: $('lossPlot'),
+  snnAccuracy: $('snnAccuracy'),
+  annAccuracy: $('annAccuracy'),
+  snnLesionAccuracy: $('snnLesionAccuracy'),
+  annLesionAccuracy: $('annLesionAccuracy'),
+  snnOps: $('snnOps'),
+  annOps: $('annOps'),
+  energyRatio: $('energyRatio'),
+  noiseSweepPlot: $('noiseSweepPlot'),
+  lesionCurvePlot: $('lesionCurvePlot'),
+  snnConfusion: $('snnConfusion'),
+  annConfusion: $('annConfusion'),
+  featureMeta: $('featureMeta'),
+  featureAttributionPlot: $('featureAttributionPlot'),
+  reportSummary: $('reportSummary'),
+  recomputeReport: $('recomputeReport')
+};
+
+const appState = {
+  neuronModel: 'hh',
+  hh: {
+    preset: 'healthy',
+    iExt: 10,
+    gNa: 120,
+    gK: 36,
+    gL: 0.3,
+    q10: 1
+  },
+  izh: {
+    regime: 'RS',
+    current: 10
+  },
+  stdp: {
+    deltaT: 10,
+    repetitions: 60
+  },
+  decoder: {
+    sampleClass: 0,
+    sampleIndex: 0,
+    snrDb: 30,
+    encoding: 'rate',
+    lesionFraction: 0,
+    lesionMode: 'random'
+  },
+  dataset: null,
+  mlp: null,
+  snn: null,
+  training: false,
+  lastHH: null,
+  lastIzh: null,
+  results: null,
+  theme: 'dark'
+};
+
+function announce(message) {
+  dom.liveStatus.textContent = message;
+}
+
+function formatNumber(value, digits = 2) {
+  if (!Number.isFinite(value)) return 'none';
+  return Number(value).toFixed(digits);
+}
+
+function formatPercent(value, digits = 1) {
+  if (!Number.isFinite(value)) return 'none';
+  return `${(value * 100).toFixed(digits)}%`;
+}
+
+function themeVar(name) {
+  return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+}
+
+const SVG_NAMESPACE = 'http' + '://www.w3.org/2000/svg';
+
+function svgElement(name, attrs = {}) {
+  const node = document.createElementNS(SVG_NAMESPACE, name);
+  for (const [key, value] of Object.entries(attrs)) node.setAttribute(key, String(value));
+  return node;
+}
+
+function clearNode(node) {
+  while (node.firstChild) node.removeChild(node.firstChild);
+}
+
+function niceTicks(min, max, count = 5) {
+  if (!Number.isFinite(min) || !Number.isFinite(max)) return [0, 1];
+  if (min === max) {
+    const pad = Math.abs(min) || 1;
+    min -= pad;
+    max += pad;
+  }
+  const span = max - min;
+  const rawStep = span / Math.max(1, count - 1);
+  const power = 10 ** Math.floor(Math.log10(rawStep));
+  const normalized = rawStep / power;
+  let step = power;
+  if (normalized <= 1) step = power;
+  else if (normalized <= 2) step = 2 * power;
+  else if (normalized <= 2.5) step = 2.5 * power;
+  else if (normalized <= 5) step = 5 * power;
+  else step = 10 * power;
+  const first = Math.ceil(min / step) * step;
+  const ticks = [];
+  for (let v = first; v <= max + step * 0.5; v += step) ticks.push(Number(v.toFixed(10)));
+  return ticks.length ? ticks : [min, max];
+}
+
+function measuredPlotWidth(container, fallback) {
+  const rect = container.getBoundingClientRect();
+  const style = getComputedStyle(container);
+  const horizontalPadding = parseFloat(style.paddingLeft || '0') + parseFloat(style.paddingRight || '0');
+  const available = Math.floor(rect.width - horizontalPadding);
+  return available > 180 ? available : fallback;
+}
+
+function normalizePoints(series) {
+  return series.map((item) => {
+    const points = item.points || item.values.map((y, x) => ({ x, y }));
+    return { ...item, points };
+  });
+}
+
+function renderLinePlot(container, seriesInput, options = {}) {
+  const series = normalizePoints(seriesInput).filter((item) => item.points.length > 1);
+  clearNode(container);
+  const width = options.width || measuredPlotWidth(container, 640);
+  const height = options.height || 260;
+  const margin = { top: 20, right: 18, bottom: 38, left: 58 };
+  const svg = svgElement('svg', {
+    viewBox: `0 0 ${width} ${height}`,
+    role: 'presentation',
+    focusable: 'false'
+  });
+  if (!series.length) {
+    const text = svgElement('text', { x: width / 2, y: height / 2, 'text-anchor': 'middle', class: 'axis-text' });
+    text.textContent = options.emptyText || 'No data yet';
+    svg.appendChild(text);
+    container.appendChild(svg);
+    return;
+  }
+  let xMin = Infinity;
+  let xMax = -Infinity;
+  let yMin = Infinity;
+  let yMax = -Infinity;
+  for (const item of series) {
+    for (const point of item.points) {
+      xMin = Math.min(xMin, point.x);
+      xMax = Math.max(xMax, point.x);
+      yMin = Math.min(yMin, point.y);
+      yMax = Math.max(yMax, point.y);
+    }
+  }
+  if (options.includeZero) {
+    yMin = Math.min(0, yMin);
+    yMax = Math.max(0, yMax);
+  }
+  const yPad = (yMax - yMin || 1) * 0.08;
+  yMin -= yPad;
+  yMax += yPad;
+  const xTicks = niceTicks(xMin, xMax, 5);
+  const yTicks = niceTicks(yMin, yMax, 5);
+  xMin = Math.min(xMin, xTicks[0]);
+  xMax = Math.max(xMax, xTicks[xTicks.length - 1]);
+  yMin = Math.min(yMin, yTicks[0]);
+  yMax = Math.max(yMax, yTicks[yTicks.length - 1]);
+  const innerW = width - margin.left - margin.right;
+  const innerH = height - margin.top - margin.bottom;
+  const sx = (x) => margin.left + ((x - xMin) / (xMax - xMin || 1)) * innerW;
+  const sy = (y) => margin.top + (1 - (y - yMin) / (yMax - yMin || 1)) * innerH;
+  for (const tick of xTicks) {
+    const x = sx(tick);
+    svg.appendChild(svgElement('line', { x1: x, y1: margin.top, x2: x, y2: height - margin.bottom, class: 'grid-line' }));
+    const label = svgElement('text', { x, y: height - 15, 'text-anchor': 'middle', class: 'axis-text' });
+    label.textContent = Math.abs(tick) < 1e-9 ? '0' : String(Number(tick.toFixed(3)));
+    svg.appendChild(label);
+  }
+  for (const tick of yTicks) {
+    const y = sy(tick);
+    svg.appendChild(svgElement('line', { x1: margin.left, y1: y, x2: width - margin.right, y2: y, class: 'grid-line' }));
+    const label = svgElement('text', xattrObject(margin.left - 8, y + 4));
+    label.textContent = Math.abs(tick) < 1e-9 ? '0' : String(Number(tick.toFixed(3)));
+    svg.appendChild(label);
+  }
+  svg.appendChild(svgElement('line', { x1: margin.left, y1: height - margin.bottom, x2: width - margin.right, y2: height - margin.bottom, class: 'axis-line' }));
+  svg.appendChild(svgElement('line', { x1: margin.left, y1: margin.top, x2: margin.left, y2: height - margin.bottom, class: 'axis-line' }));
+  if (options.referenceX !== undefined) {
+    const x = sx(options.referenceX);
+    svg.appendChild(svgElement('line', {
+      x1: x,
+      y1: margin.top,
+      x2: x,
+      y2: height - margin.bottom,
+      stroke: themeVar('--warning'),
+      'stroke-width': 1.5,
+      'stroke-dasharray': '5 4'
+    }));
+  }
+  const palette = [themeVar('--accent'), themeVar('--ann'), themeVar('--warning'), themeVar('--success'), themeVar('--danger')];
+  for (const [index, item] of series.entries()) {
+    const color = item.color || palette[index % palette.length];
+    const d = item.points.map((point, pointIndex) => `${pointIndex === 0 ? 'M' : 'L'}${sx(point.x).toFixed(2)},${sy(point.y).toFixed(2)}`).join(' ');
+    svg.appendChild(svgElement('path', {
+      d,
+      fill: 'none',
+      stroke: color,
+      'stroke-width': item.strokeWidth || 2.1,
+      'stroke-linejoin': 'round',
+      'stroke-linecap': 'round',
+      'stroke-dasharray': item.dash || 'none'
+    }));
+  }
+  if (options.markers) {
+    for (const marker of options.markers) {
+      svg.appendChild(svgElement('circle', {
+        cx: sx(marker.x),
+        cy: sy(marker.y),
+        r: 3.2,
+        fill: themeVar('--warning'),
+        stroke: themeVar('--surface'),
+        'stroke-width': 1
+      }));
+    }
+  }
+  if (series.some((item) => item.name)) {
+    let legendX = margin.left + 8;
+    for (const [index, item] of series.entries()) {
+      const color = item.color || palette[index % palette.length];
+      svg.appendChild(svgElement('line', { x1: legendX, y1: 10, x2: legendX + 18, y2: 10, stroke: color, 'stroke-width': 3 }));
+      const label = svgElement('text', { x: legendX + 23, y: 14, class: 'legend-text' });
+      label.textContent = item.name || '';
+      svg.appendChild(label);
+      legendX += 32 + String(item.name || '').length * 6.5;
+    }
+  }
+  const xLabel = svgElement('text', { x: margin.left + innerW / 2, y: height - 2, 'text-anchor': 'middle', class: 'axis-text' });
+  xLabel.textContent = options.xLabel || '';
+  svg.appendChild(xLabel);
+  const yLabel = svgElement('text', {
+    x: 14,
+    y: margin.top + innerH / 2,
+    'text-anchor': 'middle',
+    class: 'axis-text',
+    transform: `rotate(-90 14 ${margin.top + innerH / 2})`
+  });
+  yLabel.textContent = options.yLabel || '';
+  svg.appendChild(yLabel);
+  container.appendChild(svg);
+}
+
+function xattrObject(x, y) {
+  return { x, y, 'text-anchor': 'end', class: 'axis-text' };
+}
+
+function renderBarChart(container, rows, options = {}) {
+  clearNode(container);
+  const width = options.width || measuredPlotWidth(container, 640);
+  const height = options.height || 230;
+  const margin = { top: 20, right: 16, bottom: 55, left: 54 };
+  const svg = svgElement('svg', { viewBox: `0 0 ${width} ${height}`, role: 'presentation', focusable: 'false' });
+  const maxValue = Math.max(1e-9, ...rows.map((row) => row.value));
+  const innerW = width - margin.left - margin.right;
+  const innerH = height - margin.top - margin.bottom;
+  const barGap = 10;
+  const barW = Math.max(12, (innerW - barGap * (rows.length - 1)) / Math.max(1, rows.length));
+  for (const tick of niceTicks(0, maxValue, 4)) {
+    const y = margin.top + (1 - tick / maxValue) * innerH;
+    svg.appendChild(svgElement('line', { x1: margin.left, y1: y, x2: width - margin.right, y2: y, class: 'grid-line' }));
+    const label = svgElement('text', xattrObject(margin.left - 7, y + 4));
+    label.textContent = String(Number(tick.toFixed(1)));
+    svg.appendChild(label);
+  }
+  rows.forEach((row, index) => {
+    const x = margin.left + index * (barW + barGap);
+    const h = (row.value / maxValue) * innerH;
+    const y = margin.top + innerH - h;
+    svg.appendChild(svgElement('rect', {
+      x,
+      y,
+      width: barW,
+      height: h,
+      rx: 5,
+      fill: row.color || themeVar('--accent')
+    }));
+    const value = svgElement('text', { x: x + barW / 2, y: y - 5, 'text-anchor': 'middle', class: 'axis-text' });
+    value.textContent = row.display || String(Number(row.value.toFixed(1)));
+    svg.appendChild(value);
+    const label = svgElement('text', {
+      x: x + barW / 2,
+      y: height - 30,
+      'text-anchor': 'middle',
+      class: 'axis-text',
+      transform: `rotate(-24 ${x + barW / 2} ${height - 30})`
+    });
+    label.textContent = row.label;
+    svg.appendChild(label);
+  });
+  const yLabel = svgElement('text', {
+    x: 14,
+    y: margin.top + innerH / 2,
+    'text-anchor': 'middle',
+    class: 'axis-text',
+    transform: `rotate(-90 14 ${margin.top + innerH / 2})`
+  });
+  yLabel.textContent = options.yLabel || '';
+  svg.appendChild(yLabel);
+  container.appendChild(svg);
+}
+
+function renderRaster(container, matrix, options = {}) {
+  clearNode(container);
+  const rows = matrix.length;
+  const cols = rows ? matrix[0].length : 1;
+  const width = options.width || measuredPlotWidth(container, 430);
+  const height = options.height || 190;
+  const padX = 35;
+  const padY = 24;
+  const svg = svgElement('svg', { viewBox: `0 0 ${width} ${height}`, role: 'presentation', focusable: 'false' });
+  const cellW = (width - padX - 12) / Math.max(1, cols);
+  const cellH = (height - padY - 18) / Math.max(1, rows);
+  const title = svgElement('text', { x: padX, y: 14, class: 'axis-text' });
+  title.textContent = options.title || '';
+  svg.appendChild(title);
+  for (let r = 0; r < rows; r += 1) {
+    for (let c = 0; c < cols; c += 1) {
+      if (!matrix[r][c]) continue;
+      svg.appendChild(svgElement('rect', {
+        x: padX + c * cellW,
+        y: padY + r * cellH,
+        width: Math.max(1, cellW * 0.72),
+        height: Math.max(1.5, cellH * 0.72),
+        rx: 0.8,
+        fill: options.color || themeVar('--accent')
+      }));
+    }
+  }
+  let spikeTotal = 0;
+  for (const row of matrix) for (const value of row) spikeTotal += value ? 1 : 0;
+  if (spikeTotal === 0) {
+    const empty = svgElement('text', { x: padX + (width - padX - 12) / 2, y: padY + (height - padY - 18) / 2, 'text-anchor': 'middle', class: 'axis-text' });
+    empty.textContent = options.emptyText || 'No spikes in this window';
+    svg.appendChild(empty);
+  }
+  for (let r = 0; r < rows; r += Math.max(1, Math.ceil(rows / 5))) {
+    const label = svgElement('text', xattrObject(padX - 6, padY + r * cellH + cellH * 0.7));
+    label.textContent = String(r);
+    svg.appendChild(label);
+  }
+  const xLabel = svgElement('text', { x: padX + (width - padX - 12) / 2, y: height - 4, 'text-anchor': 'middle', class: 'axis-text' });
+  xLabel.textContent = options.xLabel || 'time bin';
+  svg.appendChild(xLabel);
+  container.appendChild(svg);
+}
+
+function transpose(matrix) {
+  if (!matrix.length) return [];
+  return matrix[0].map((_, col) => matrix.map((row) => row[col]));
+}
+
+function debounce(fn, wait = 80) {
+  let handle = 0;
+  return (...args) => {
+    clearTimeout(handle);
+    handle = setTimeout(() => fn(...args), wait);
+  };
+}
+
+function currentHHParams() {
+  const preset = HH_PRESETS[appState.hh.preset] || HH_PRESETS.healthy;
+  return {
+    iExt: appState.hh.iExt,
+    gNa: appState.hh.gNa,
+    gK: appState.hh.gK,
+    gL: appState.hh.gL,
+    q10: appState.hh.q10,
+    naFactor: preset.naFactor,
+    kFactor: preset.kFactor,
+    leakFactor: preset.leakFactor
+  };
+}
+
+function updateControlReadouts() {
+  dom.iExtValue.textContent = `${Number(appState.hh.iExt).toFixed(1)} uA/cm^2`;
+  dom.gNaValue.textContent = `${Number(appState.hh.gNa).toFixed(0)} mS/cm^2`;
+  dom.gKValue.textContent = `${Number(appState.hh.gK).toFixed(1)} mS/cm^2`;
+  dom.gLValue.textContent = `${Number(appState.hh.gL).toFixed(2)} mS/cm^2`;
+  dom.q10Value.textContent = `${Number(appState.hh.q10).toFixed(2)} Q10`;
+  dom.izhCurrentValue.textContent = `${Number(appState.izh.current).toFixed(1)} arbitrary units`;
+  dom.stdpValue.textContent = `Delta t = ${appState.stdp.deltaT} ms, ${appState.stdp.repetitions} pairings`;
+  dom.sampleIndexValue.textContent = String(appState.decoder.sampleIndex);
+  dom.snrValue.textContent = `${appState.decoder.snrDb} dB SNR`;
+  dom.lesionValue.textContent = `${Math.round(appState.decoder.lesionFraction * 100)}%`;
+}
+
+function renderBiophysics() {
+  updateControlReadouts();
+  if (appState.neuronModel === 'hh') renderHHBench();
+  else renderIzhBench();
+  renderSTDPBench();
+}
+
+function renderHHBench() {
+  const params = currentHHParams();
+  const sim = simulateHH(params, { duration: 90, dt: 0.01 });
+  appState.lastHH = sim;
+  dom.voltagePlotTitle.textContent = 'Hodgkin-Huxley membrane voltage';
+  dom.voltageMeta.textContent = `RK4, ${sim.dt.toFixed(3)} ms step`;
+  dom.statePlotTitle.textContent = 'Gating variables';
+  dom.stateMeta.textContent = 'm sodium activation, h sodium inactivation, n potassium activation';
+  renderLinePlot(dom.voltagePlot, [{
+    name: 'V',
+    color: themeVar('--accent'),
+    points: sim.time.map((t, i) => ({ x: t, y: sim.voltage[i] }))
+  }], {
+    xLabel: 'time (ms)',
+    yLabel: 'membrane voltage (mV)',
+    markers: sim.spikes.map((t) => ({ x: t, y: sim.maxV + 3 })),
+    height: 300
+  });
+  renderLinePlot(dom.statePlot, [
+    { name: 'm', color: themeVar('--accent'), points: sim.time.map((t, i) => ({ x: t, y: sim.gates.m[i] })) },
+    { name: 'h', color: themeVar('--ann'), points: sim.time.map((t, i) => ({ x: t, y: sim.gates.h[i] })) },
+    { name: 'n', color: themeVar('--warning'), points: sim.time.map((t, i) => ({ x: t, y: sim.gates.n[i] })) }
+  ], {
+    xLabel: 'time (ms)',
+    yLabel: 'gate value',
+    includeZero: true,
+    height: 235
+  });
+  const resting = measureHHRestingPotential(params, { duration: 50, dt: 0.02 });
+  dom.restingReadout.textContent = `${formatNumber(resting, 2)} mV`;
+  dom.peakReadout.textContent = `${formatNumber(sim.maxV, 2)} mV`;
+  dom.undershootReadout.textContent = `${formatNumber(sim.postPeakMin, 2)} mV`;
+  dom.spikeReadout.textContent = String(sim.spikeCount);
+  dom.firstSpikeReadout.textContent = sim.firstSpikeTime === null ? 'none' : `${formatNumber(sim.firstSpikeTime, 2)} ms`;
+  const curve = hhFICurve(params, null, { duration: 150, dt: 0.025 });
+  renderLinePlot(dom.fiPlot, [{
+    name: 'HH firing rate',
+    color: themeVar('--accent'),
+    points: curve.map((row) => ({ x: row.current, y: row.rateHz }))
+  }], {
+    xLabel: 'injected current (uA/cm^2)',
+    yLabel: 'rate (Hz)',
+    includeZero: true,
+    height: 205
+  });
+  dom.fiMeta.textContent = 'Hodgkin-Huxley F-I curve';
+  renderRegimeComparison();
+}
+
+function renderIzhBench() {
+  const sim = simulateIzhikevich(appState.izh.regime, {
+    duration: 350,
+    dt: 0.025,
+    current: appState.izh.current
+  });
+  appState.lastIzh = sim;
+  dom.voltagePlotTitle.textContent = `${IZHIKEVICH_REGIMES[appState.izh.regime].label} membrane voltage`;
+  dom.voltageMeta.textContent = `2-ODE cortical model, ${sim.dt.toFixed(3)} ms step`;
+  dom.statePlotTitle.textContent = 'Recovery variable';
+  dom.stateMeta.textContent = 'u(t), with spike reset visible as discontinuities';
+  renderLinePlot(dom.voltagePlot, [{
+    name: 'v',
+    color: themeVar('--accent'),
+    points: sim.time.map((t, i) => ({ x: t, y: sim.displayVoltage[i] }))
+  }], {
+    xLabel: 'time (ms)',
+    yLabel: 'membrane variable (mV scale)',
+    markers: sim.spikes.map((t) => ({ x: t, y: 30 })),
+    height: 300
+  });
+  renderLinePlot(dom.statePlot, [{
+    name: 'u',
+    color: themeVar('--ann'),
+    points: sim.time.map((t, i) => ({ x: t, y: sim.recovery[i] }))
+  }], {
+    xLabel: 'time (ms)',
+    yLabel: 'recovery variable',
+    height: 235
+  });
+  dom.restingReadout.textContent = '-65.00 mV initial';
+  dom.peakReadout.textContent = '30.00 mV threshold';
+  dom.undershootReadout.textContent = `${formatNumber(Math.min(...sim.voltage), 2)} mV`;
+  dom.spikeReadout.textContent = String(sim.spikeCount);
+  dom.firstSpikeReadout.textContent = sim.spikes.length ? `${formatNumber(sim.spikes[0], 2)} ms` : 'none';
+  const currents = [0, 2, 4, 6, 8, 10, 12, 15, 18, 20];
+  const curve = currents.map((current) => {
+    const run = simulateIzhikevich(appState.izh.regime, { duration: 300, dt: 0.05, current });
+    return { x: current, y: run.spikeRateHz };
+  });
+  renderLinePlot(dom.fiPlot, [{
+    name: `${appState.izh.regime} firing rate`,
+    color: themeVar('--accent'),
+    points: curve
+  }], {
+    xLabel: 'injected current',
+    yLabel: 'rate (Hz)',
+    includeZero: true,
+    height: 205
+  });
+  dom.fiMeta.textContent = 'Izhikevich F-I curve';
+  renderRegimeComparison();
+}
+
+function renderRegimeComparison() {
+  const regimes = compareIzhikevichRegimes({ duration: 350, dt: 0.05, current: appState.izh.current });
+  const rows = Object.entries(regimes).map(([key, sim]) => ({
+    label: key,
+    value: sim.spikeRateHz,
+    display: `${sim.spikeRateHz.toFixed(0)}`,
+    color: key === appState.izh.regime ? themeVar('--warning') : themeVar('--accent')
+  }));
+  renderBarChart(dom.regimePlot, rows, { yLabel: 'rate (Hz)', height: 205 });
+}
+
+function renderSTDPBench() {
+  const curve = stdpCurve({}, { min: -60, max: 60, step: 0.5 });
+  renderLinePlot(dom.stdpPlot, [{
+    name: 'Delta w',
+    color: themeVar('--accent'),
+    points: curve.map((point) => ({ x: point.deltaT, y: point.deltaW }))
+  }], {
+    xLabel: 'tpost - tpre (ms)',
+    yLabel: 'weight change',
+    referenceX: appState.stdp.deltaT,
+    includeZero: true,
+    height: 190
+  });
+  const evolution = simulateSTDPWeightEvolution({
+    deltaT: appState.stdp.deltaT,
+    repetitions: appState.stdp.repetitions
+  });
+  renderLinePlot(dom.stdpWeightPlot, [{
+    name: 'synaptic weight',
+    color: themeVar('--ann'),
+    points: evolution.weights.map((weight, index) => ({ x: index, y: weight }))
+  }], {
+    xLabel: 'pairing number',
+    yLabel: 'weight',
+    includeZero: true,
+    height: 190
+  });
+  dom.stdpValue.textContent = `Delta t = ${appState.stdp.deltaT} ms, Delta w = ${stdpDeltaW(appState.stdp.deltaT).toExponential(3)}`;
+}
+
+function ensureDataset() {
+  if (!appState.dataset) {
+    appState.dataset = generateDataset({ samplesPerClass: 24 });
+  }
+  return appState.dataset;
+}
+
+function currentPreviewSample() {
+  return generateSyntheticSample(appState.decoder.sampleClass, appState.decoder.sampleIndex, {
+    snrDb: appState.decoder.snrDb
+  });
+}
+
+function lesionIndices(kind) {
+  if (!appState.snn || !appState.mlp) return [];
+  const model = kind === 'snn' ? appState.snn : appState.mlp;
+  return selectLesionIndices(
+    model,
+    ensureDataset().train,
+    appState.decoder.lesionFraction,
+    appState.decoder.lesionMode,
+    NEUROAI_CONSTANTS.lesionSeed + (kind === 'snn' ? 101 : 202),
+    kind
+  );
+}
+
+function renderDecoderPreview() {
+  updateControlReadouts();
+  const sample = currentPreviewSample();
+  dom.waveformMeta.textContent = `${sample.label}, sample ${sample.sampleIndex}, ${sample.snrDb} dB SNR`;
+  const colors = [themeVar('--accent'), themeVar('--ann'), themeVar('--warning'), themeVar('--success')];
+  renderLinePlot(dom.waveformPlot, sample.waveform.map((channel, index) => ({
+    name: `ch ${index + 1}`,
+    color: colors[index],
+    points: channel.map((y, sampleIndex) => ({ x: (sampleIndex / sample.fs) * 1000, y }))
+  })), {
+    xLabel: 'time (ms)',
+    yLabel: 'synthetic amplitude (uV)',
+    height: 245
+  });
+  dom.rasterMeta.textContent = `${sample.label}, generated input raster plus trained hidden response`;
+  renderRaster(dom.inputRasterPlot, sample.spikeTrain, {
+    title: 'Synthetic input spike train',
+    color: themeVar('--ann'),
+    xLabel: 'time bin over 2 s'
+  });
+  if (appState.snn) {
+    const output = predictSNN(appState.snn, sample.features, {
+      lesionIndices: lesionIndices('snn'),
+      encoding: appState.decoder.encoding
+    });
+    renderRaster(dom.hiddenRasterPlot, transpose(output.raster), {
+      title: 'LIF hidden raster',
+      color: themeVar('--accent'),
+      xLabel: 'simulation step (1 ms)'
+    });
+  } else {
+    renderRaster(dom.hiddenRasterPlot, Array.from({ length: NEUROAI_CONSTANTS.hiddenSize }, () => new Array(NEUROAI_CONSTANTS.snnTimeSteps).fill(0)), {
+      title: 'LIF hidden raster waits for training',
+      color: themeVar('--accent'),
+      emptyText: 'Train both models to activate the hidden raster',
+      xLabel: 'simulation step (1 ms)'
+    });
+  }
+}
+
+function renderLossPlot() {
+  const series = [];
+  if (appState.snn && appState.snn.history.length) {
+    series.push({
+      name: 'LIF-SNN',
+      color: themeVar('--accent'),
+      points: appState.snn.history.map((row) => ({ x: row.epoch, y: row.loss }))
+    });
+  }
+  if (appState.mlp && appState.mlp.history.length) {
+    series.push({
+      name: 'MLP-ANN',
+      color: themeVar('--ann'),
+      points: appState.mlp.history.map((row) => ({ x: row.epoch, y: row.loss }))
+    });
+  }
+  renderLinePlot(dom.lossPlot, series, {
+    xLabel: 'epoch',
+    yLabel: 'cross-entropy loss',
+    includeZero: true,
+    height: 185,
+    emptyText: 'Train both models to draw the loss curves'
+  });
+}
+
+function nextFrame() {
+  return new Promise((resolve) => requestAnimationFrame(() => resolve()));
+}
+
+function setTrainingProgress(snnFraction, annFraction) {
+  const snnPercent = Math.round(snnFraction * 100);
+  const annPercent = Math.round(annFraction * 100);
+  dom.snnProgress.style.width = `${snnPercent}%`;
+  dom.annProgress.style.width = `${annPercent}%`;
+  dom.snnProgress.setAttribute('aria-valuenow', String(snnPercent));
+  dom.annProgress.setAttribute('aria-valuenow', String(annPercent));
+  dom.snnProgressText.textContent = `${snnPercent}%`;
+  dom.annProgressText.textContent = `${annPercent}%`;
+}
+
+async function trainBothModels() {
+  if (appState.training) return;
+  appState.training = true;
+  dom.trainBoth.disabled = true;
+  dom.resetDecoder.disabled = true;
+  try {
+    dom.trainingStatus.textContent = 'Generating deterministic synthetic dataset';
+    announce('Training started. Generating synthetic dataset.');
+    await nextFrame();
+    appState.dataset = generateDataset({ samplesPerClass: 24 });
+    appState.mlp = null;
+    appState.snn = null;
+    setTrainingProgress(0, 0);
+    const chunks = 10;
+    for (let chunk = 0; chunk < chunks; chunk += 1) {
+      appState.mlp = trainMLP(appState.dataset.train, {
+        epochs: 42,
+        learningRate: 0.55
+      }, appState.mlp);
+      appState.snn = trainSNN(appState.dataset.train, {
+        epochs: 16,
+        learningRate: 0.75,
+        hiddenLearningRate: 0.018,
+        encoding: appState.decoder.encoding
+      }, appState.snn);
+      setTrainingProgress((chunk + 1) / chunks, (chunk + 1) / chunks);
+      dom.trainingStatus.textContent = `Training chunk ${chunk + 1} of ${chunks}`;
+      renderLossPlot();
+      await nextFrame();
+    }
+    dom.trainingStatus.textContent = 'Evaluating held-out test set, noise sweep, and lesions';
+    await nextFrame();
+    evaluateDecoder(true);
+    dom.trainingStatus.textContent = `Training complete with ${appState.decoder.encoding} encoding`;
+    announce('Training complete. Held-out accuracy and lesion measurements are updated.');
+    persistSettings();
+  } catch (error) {
+    dom.trainingStatus.textContent = 'Training failed';
+    announce('Training failed. Reset the experiment and try again.');
+    throw error;
+  } finally {
+    appState.training = false;
+    dom.trainBoth.disabled = false;
+    dom.resetDecoder.disabled = false;
+  }
+}
+
+function evaluateDecoder(fullSweep = false) {
+  if (!appState.snn || !appState.mlp) return;
+  const dataset = ensureDataset();
+  const cleanSnn = evaluateClassifier(appState.snn, dataset.test, { kind: 'snn', encoding: appState.decoder.encoding });
+  const cleanAnn = evaluateClassifier(appState.mlp, dataset.test, { kind: 'mlp' });
+  const snnIndices = lesionIndices('snn');
+  const annIndices = lesionIndices('mlp');
+  const lesionSnn = evaluateClassifier(appState.snn, dataset.test, {
+    kind: 'snn',
+    lesionIndices: snnIndices,
+    encoding: appState.decoder.encoding
+  });
+  const lesionAnn = evaluateClassifier(appState.mlp, dataset.test, { kind: 'mlp', lesionIndices: annIndices });
+  const energy = compareEnergy(appState.snn, appState.mlp, dataset.test, { encoding: appState.decoder.encoding });
+  const noiseCurve = fullSweep || !appState.results
+    ? evaluateNoiseSweep(appState.snn, appState.mlp, dataset.test, [30, 20, 10, 0, -5])
+    : appState.results.noiseCurve;
+  const lesionCurve = evaluateLesionCurve(appState.snn, appState.mlp, dataset.train, dataset.test, [0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6], {
+    mode: appState.decoder.lesionMode,
+    seed: NEUROAI_CONSTANTS.lesionSeed
+  });
+  const snnAttribution = featureAttribution(appState.snn, dataset.test.slice(0, 8), 'snn', {
+    lesionIndices: snnIndices,
+    encoding: appState.decoder.encoding
+  });
+  const annAttribution = featureAttribution(appState.mlp, dataset.test.slice(0, 8), 'mlp', { lesionIndices: annIndices });
+  appState.results = {
+    cleanSnn,
+    cleanAnn,
+    lesionSnn,
+    lesionAnn,
+    energy,
+    noiseCurve,
+    lesionCurve,
+    snnIndices,
+    annIndices,
+    snnAttribution,
+    annAttribution
+  };
+  updateDecoderReadouts();
+  renderDecoderPreview();
+  renderReport();
+}
+
+function updateDecoderReadouts() {
+  const r = appState.results;
+  if (!r) return;
+  dom.snnAccuracy.textContent = formatPercent(r.cleanSnn.accuracy, 1);
+  dom.annAccuracy.textContent = formatPercent(r.cleanAnn.accuracy, 1);
+  dom.snnLesionAccuracy.textContent = formatPercent(r.lesionSnn.accuracy, 1);
+  dom.annLesionAccuracy.textContent = formatPercent(r.lesionAnn.accuracy, 1);
+  dom.snnOps.textContent = `${r.energy.snn.meanSops.toFixed(1)} SOPs`;
+  dom.annOps.textContent = `${r.energy.ann.meanMacs.toFixed(0)} MACs`;
+  dom.energyRatio.textContent = `${r.energy.efficiencyRatio.toFixed(2)}x lower modeled energy`;
+  renderLinePlot(dom.noiseSweepPlot, [
+    { name: 'LIF-SNN', color: themeVar('--accent'), points: r.noiseCurve.map((row) => ({ x: row.snrDb, y: row.snnAccuracy * 100 })) },
+    { name: 'MLP-ANN', color: themeVar('--ann'), points: r.noiseCurve.map((row) => ({ x: row.snrDb, y: row.annAccuracy * 100 })) }
+  ], {
+    xLabel: 'SNR (dB)',
+    yLabel: 'accuracy (%)',
+    includeZero: true,
+    height: 165
+  });
+  renderLinePlot(dom.lesionCurvePlot, [
+    { name: 'LIF-SNN', color: themeVar('--accent'), points: r.lesionCurve.map((row) => ({ x: row.fraction * 100, y: row.snnAccuracy * 100 })) },
+    { name: 'MLP-ANN', color: themeVar('--ann'), points: r.lesionCurve.map((row) => ({ x: row.fraction * 100, y: row.annAccuracy * 100 })) }
+  ], {
+    xLabel: 'hidden neurons silenced (%)',
+    yLabel: 'accuracy (%)',
+    includeZero: true,
+    height: 165
+  });
+  renderConfusionMatrix(dom.snnConfusion, r.cleanSnn.confusion, 'LIF-SNN');
+  renderConfusionMatrix(dom.annConfusion, r.cleanAnn.confusion, 'MLP-ANN');
+  renderFeatureAttribution(r.snnAttribution, r.annAttribution);
+}
+
+function renderConfusionMatrix(container, matrix, title) {
+  clearNode(container);
+  const heading = document.createElement('h4');
+  heading.textContent = title;
+  container.appendChild(heading);
+  const table = document.createElement('table');
+  table.className = 'confusion-table';
+  const thead = document.createElement('thead');
+  const headRow = document.createElement('tr');
+  const corner = document.createElement('th');
+  corner.textContent = 'actual \\ predicted';
+  headRow.appendChild(corner);
+  for (const klass of SIGNAL_CLASSES) {
+    const th = document.createElement('th');
+    th.scope = 'col';
+    th.textContent = klass.label.replace('Rhythmic ', '');
+    headRow.appendChild(th);
+  }
+  thead.appendChild(headRow);
+  table.appendChild(thead);
+  const tbody = document.createElement('tbody');
+  matrix.forEach((row, actual) => {
+    const tr = document.createElement('tr');
+    const th = document.createElement('th');
+    th.scope = 'row';
+    th.textContent = SIGNAL_CLASSES[actual].label.replace('Rhythmic ', '');
+    tr.appendChild(th);
+    row.forEach((count, predicted) => {
+      const td = document.createElement('td');
+      td.textContent = String(count);
+      td.className = actual === predicted ? 'hit' : (count ? 'miss' : '');
+      tr.appendChild(td);
+    });
+    tbody.appendChild(tr);
+  });
+  table.appendChild(tbody);
+  container.appendChild(table);
+}
+
+function renderFeatureAttribution(snnRows, annRows) {
+  clearNode(dom.featureAttributionPlot);
+  const maxValue = Math.max(1e-9, ...snnRows.map((row) => row.importance), ...annRows.map((row) => row.importance));
+  FEATURE_NAMES.forEach((name, index) => {
+    const row = document.createElement('div');
+    row.className = 'feature-row';
+    const label = document.createElement('span');
+    label.textContent = name;
+    row.appendChild(label);
+    const tracks = document.createElement('div');
+    tracks.style.display = 'grid';
+    tracks.style.gap = '3px';
+    for (const [rows, color] of [[snnRows, themeVar('--accent')], [annRows, themeVar('--ann')]]) {
+      const track = document.createElement('div');
+      track.className = 'feature-track';
+      const fill = document.createElement('div');
+      fill.className = 'feature-fill';
+      fill.style.width = `${Math.max(1, (rows[index].importance / maxValue) * 100)}%`;
+      fill.style.background = color;
+      track.appendChild(fill);
+      tracks.appendChild(track);
+    }
+    row.appendChild(tracks);
+    const value = document.createElement('span');
+    value.className = 'feature-value';
+    value.textContent = `${snnRows[index].importance.toFixed(2)} / ${annRows[index].importance.toFixed(2)}`;
+    row.appendChild(value);
+    dom.featureAttributionPlot.appendChild(row);
+  });
+  dom.featureMeta.textContent = 'Top bar SNN, lower bar ANN, values shown as SNN / ANN';
+}
+
+function renderEmptyState(container, message) {
+  clearNode(container);
+  const note = document.createElement('p');
+  note.className = 'empty-note';
+  note.textContent = message;
+  container.appendChild(note);
+}
+
+function renderReport() {
+  clearNode(dom.reportSummary);
+  const blocks = [];
+  const hh = appState.lastHH;
+  const izh = appState.lastIzh;
+  blocks.push({
+    title: 'Biophysics checkpoint',
+    rows: hh ? [
+      ['HH resting potential', `${formatNumber(measureHHRestingPotential(currentHHParams(), { duration: 40, dt: 0.02 }), 2)} mV`],
+      ['HH peak voltage', `${formatNumber(hh.maxV, 2)} mV`],
+      ['HH undershoot', `${formatNumber(hh.postPeakMin, 2)} mV`],
+      ['HH spikes in 90 ms', String(hh.spikeCount)],
+      ['STDP delta at current offset', stdpDeltaW(appState.stdp.deltaT).toExponential(4)],
+      ['Izhikevich regime', izh ? `${izh.regime}, ${izh.spikeRateHz.toFixed(1)} Hz` : 'not run']
+    ] : [['Status', 'No neuron simulation has run']]
+  });
+  if (appState.results) {
+    const r = appState.results;
+    blocks.push({
+      title: 'Decoder checkpoint',
+      rows: [
+        ['SNN clean accuracy', formatPercent(r.cleanSnn.accuracy, 2)],
+        ['ANN clean accuracy', formatPercent(r.cleanAnn.accuracy, 2)],
+        ['SNN lesion accuracy', formatPercent(r.lesionSnn.accuracy, 2)],
+        ['ANN lesion accuracy', formatPercent(r.lesionAnn.accuracy, 2)],
+        ['Mean SNN energy', `${r.energy.snn.meanEnergyPicojoules.toFixed(1)} pJ`],
+        ['Mean ANN energy', `${r.energy.ann.meanEnergyPicojoules.toFixed(1)} pJ`],
+        ['Modeled efficiency ratio', `${r.energy.efficiencyRatio.toFixed(2)}x`],
+        ['Dataset seed', String(NEUROAI_CONSTANTS.seed)]
+      ]
+    });
+  } else {
+    blocks.push({ title: 'Decoder checkpoint', rows: [['Status', 'Not trained']] });
+  }
+  for (const block of blocks) {
+    const section = document.createElement('section');
+    section.className = 'report-block';
+    const heading = document.createElement('h4');
+    heading.textContent = block.title;
+    section.appendChild(heading);
+    const list = document.createElement('dl');
+    for (const [key, value] of block.rows) {
+      const dt = document.createElement('dt');
+      dt.textContent = key;
+      const dd = document.createElement('dd');
+      dd.textContent = value;
+      list.appendChild(dt);
+      list.appendChild(dd);
+    }
+    section.appendChild(list);
+    dom.reportSummary.appendChild(section);
+  }
+}
+
+function collectSettings() {
+  return {
+    neuronModel: appState.neuronModel,
+    hh: { ...appState.hh },
+    izh: { ...appState.izh },
+    stdp: { ...appState.stdp },
+    decoder: { ...appState.decoder },
+    theme: appState.theme
+  };
+}
+
+function persistSettings() {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(collectSettings()));
+  } catch (error) {
+    announce('Local storage is unavailable in this browser.');
+  }
+}
+
+function applySettings(settings) {
+  if (!settings || typeof settings !== 'object') return;
+  if (settings.hh) Object.assign(appState.hh, settings.hh);
+  if (settings.izh) Object.assign(appState.izh, settings.izh);
+  if (settings.stdp) Object.assign(appState.stdp, settings.stdp);
+  if (settings.decoder) Object.assign(appState.decoder, settings.decoder);
+  if (settings.neuronModel) appState.neuronModel = settings.neuronModel;
+  if (settings.theme) appState.theme = settings.theme;
+}
+
+function syncControlsFromState() {
+  document.querySelectorAll('input[name="neuronModel"]').forEach((input) => {
+    input.checked = input.value === appState.neuronModel;
+  });
+  dom.hhControls.hidden = appState.neuronModel !== 'hh';
+  dom.izhControls.hidden = appState.neuronModel !== 'izh';
+  dom.hhPreset.value = appState.hh.preset;
+  dom.iExt.value = appState.hh.iExt;
+  dom.gNa.value = appState.hh.gNa;
+  dom.gK.value = appState.hh.gK;
+  dom.gL.value = appState.hh.gL;
+  dom.q10.value = appState.hh.q10;
+  dom.izhRegime.value = appState.izh.regime;
+  dom.izhCurrent.value = appState.izh.current;
+  dom.stdpDt.value = appState.stdp.deltaT;
+  dom.stdpReps.value = appState.stdp.repetitions;
+  dom.classSelect.value = appState.decoder.sampleClass;
+  dom.sampleIndex.value = appState.decoder.sampleIndex;
+  dom.snrControl.value = appState.decoder.snrDb;
+  dom.encodingSelect.value = appState.decoder.encoding;
+  dom.lesionFraction.value = appState.decoder.lesionFraction;
+  document.querySelectorAll('input[name="lesionMode"]').forEach((input) => {
+    input.checked = input.value === appState.decoder.lesionMode;
+  });
+  updateThemeControl();
+  updateControlReadouts();
+}
+
+function loadSettings() {
+  try {
+    const hashMatch = location.hash.match(/state=([A-Za-z0-9+/=]+)/);
+    if (hashMatch) {
+      applySettings(JSON.parse(atob(hashMatch[1])));
+      return;
+    }
+    const stored = localStorage.getItem(STORAGE_KEY);
+    if (stored) applySettings(JSON.parse(stored));
+  } catch (error) {
+    announce('Saved state could not be parsed, so defaults were restored.');
+  }
+}
+
+function updateThemeControl() {
+  document.documentElement.dataset.theme = appState.theme;
+  const dark = appState.theme === 'dark';
+  dom.themeToggle.textContent = dark ? 'Light theme' : 'Dark theme';
+  dom.themeToggle.setAttribute('aria-pressed', String(dark));
+}
+
+function exportReport() {
+  const r = appState.results;
+  const report = {
+    schemaVersion: REPORT_VERSION,
+    application: 'NeuroGate Studio',
+    deterministicSeed: NEUROAI_CONSTANTS.seed,
+    educationalBoundary: 'Synthetic educational signals only. Not a medical device or clinical diagnostic tool.',
+    aiDisclosure: 'Implementation, tests, documentation, and submission text generated by Devin SWE-2.1 in T3 Code under human direction.',
+    settings: collectSettings(),
+    biophysics: appState.lastHH ? {
+      restingPotentialMv: measureHHRestingPotential(currentHHParams(), { duration: 40, dt: 0.02 }),
+      peakVoltageMv: appState.lastHH.maxV,
+      undershootMv: appState.lastHH.postPeakMin,
+      spikeCount: appState.lastHH.spikeCount,
+      firstSpikeMs: appState.lastHH.firstSpikeTime
+    } : null,
+    decoder: r ? {
+      snnCleanAccuracy: r.cleanSnn.accuracy,
+      annCleanAccuracy: r.cleanAnn.accuracy,
+      snnLesionAccuracy: r.lesionSnn.accuracy,
+      annLesionAccuracy: r.lesionAnn.accuracy,
+      lesionFraction: appState.decoder.lesionFraction,
+      lesionMode: appState.decoder.lesionMode,
+      meanSnnSops: r.energy.snn.meanSops,
+      meanAnnMacs: r.energy.ann.meanMacs,
+      meanSnnEnergyPicojoules: r.energy.snn.meanEnergyPicojoules,
+      meanAnnEnergyPicojoules: r.energy.ann.meanEnergyPicojoules,
+      efficiencyRatio: r.energy.efficiencyRatio,
+      energyFormula: r.energy.formula,
+      noiseCurve: r.noiseCurve,
+      lesionCurve: r.lesionCurve.map((row) => ({
+        fraction: row.fraction,
+        snnAccuracy: row.snnAccuracy,
+        annAccuracy: row.annAccuracy
+      }))
+    } : null
+  };
+  const blob = new Blob([`${JSON.stringify(report, null, 2)}\n`], { type: 'application/json' });
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(blob);
+  link.download = 'neurogate-lab-report.json';
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+  announce('Deterministic JSON lab report exported.');
+}
+
+async function bookmarkState() {
+  persistSettings();
+  const encoded = btoa(JSON.stringify(collectSettings()));
+  const url = `${location.href.split("#")[0]}#state=${encoded}`;
+  history.replaceState(null, '', `#state=${encoded}`);
+  try {
+    await navigator.clipboard.writeText(url);
+    announce('State bookmark copied to the clipboard.');
+  } catch (error) {
+    announce('State bookmark written to the address bar.');
+  }
+}
+
+function resetBiophysics() {
+  appState.hh = { preset: 'healthy', iExt: 10, gNa: 120, gK: 36, gL: 0.3, q10: 1 };
+  appState.izh = { regime: 'RS', current: 10 };
+  appState.stdp = { deltaT: 10, repetitions: 60 };
+  syncControlsFromState();
+  renderBiophysics();
+  renderReport();
+  persistSettings();
+  announce('Neuron controls reset.');
+}
+
+function resetDecoder() {
+  appState.mlp = null;
+  appState.snn = null;
+  appState.results = null;
+  appState.training = false;
+  setTrainingProgress(0, 0);
+  renderLossPlot();
+  renderDecoderPreview();
+  dom.trainingStatus.textContent = 'Not trained';
+  dom.snnAccuracy.textContent = 'not trained';
+  dom.annAccuracy.textContent = 'not trained';
+  dom.snnLesionAccuracy.textContent = 'not trained';
+  dom.annLesionAccuracy.textContent = 'not trained';
+  dom.snnOps.textContent = '0';
+  dom.annOps.textContent = '0';
+  dom.energyRatio.textContent = 'not trained';
+  renderEmptyState(dom.snnConfusion, 'Train both models to fill the SNN confusion matrix.');
+  renderEmptyState(dom.annConfusion, 'Train both models to fill the ANN confusion matrix.');
+  renderEmptyState(dom.featureAttributionPlot, 'Train both models to compare feature attribution.');
+  renderLinePlot(dom.noiseSweepPlot, [], { height: 165, emptyText: 'Train models for the noise sweep' });
+  renderLinePlot(dom.lesionCurvePlot, [], { height: 165, emptyText: 'Train models for the lesion curve' });
+  renderReport();
+  announce('Decoder experiment reset.');
+}
+
+function wireEvents() {
+  dom.themeToggle.addEventListener('click', () => {
+    appState.theme = appState.theme === 'dark' ? 'light' : 'dark';
+    updateThemeControl();
+    persistSettings();
+    renderBiophysics();
+    renderDecoderPreview();
+    renderLossPlot();
+    if (appState.results) updateDecoderReadouts();
+  });
+  dom.saveButton.addEventListener('click', () => {
+    persistSettings();
+    announce('Lab settings saved locally in this browser.');
+  });
+  dom.bookmarkButton.addEventListener('click', bookmarkState);
+  dom.exportButton.addEventListener('click', exportReport);
+  dom.printButton.addEventListener('click', () => window.print());
+  dom.resetBiophysics.addEventListener('click', resetBiophysics);
+  dom.trainBoth.addEventListener('click', trainBothModels);
+  dom.resetDecoder.addEventListener('click', resetDecoder);
+  dom.recomputeReport.addEventListener('click', () => {
+    renderReport();
+    announce('Lab report recomputed from current measured state.');
+  });
+
+  const renderBioDebounced = debounce(() => {
+    renderBiophysics();
+    renderReport();
+    persistSettings();
+  }, 70);
+  for (const input of document.querySelectorAll('input[name="neuronModel"]')) {
+    input.addEventListener('change', () => {
+      appState.neuronModel = input.value;
+      dom.hhControls.hidden = appState.neuronModel !== 'hh';
+      dom.izhControls.hidden = appState.neuronModel !== 'izh';
+      renderBioDebounced();
+    });
+  }
+  dom.hhPreset.addEventListener('change', () => {
+    appState.hh.preset = dom.hhPreset.value;
+    renderBioDebounced();
+  });
+  const bindRange = (element, keyPath, transform = Number) => {
+    element.addEventListener('input', () => {
+      const [group, key] = keyPath.split('.');
+      appState[group][key] = transform(element.value);
+      renderBioDebounced();
+    });
+  };
+  bindRange(dom.iExt, 'hh.iExt');
+  bindRange(dom.gNa, 'hh.gNa');
+  bindRange(dom.gK, 'hh.gK');
+  bindRange(dom.gL, 'hh.gL');
+  bindRange(dom.q10, 'hh.q10');
+  dom.izhRegime.addEventListener('change', () => {
+    appState.izh.regime = dom.izhRegime.value;
+    renderBioDebounced();
+  });
+  bindRange(dom.izhCurrent, 'izh.current');
+  bindRange(dom.stdpDt, 'stdp.deltaT');
+  bindRange(dom.stdpReps, 'stdp.repetitions');
+
+  const renderDecoderDebounced = debounce(() => {
+    renderDecoderPreview();
+    persistSettings();
+  }, 70);
+  dom.classSelect.addEventListener('change', () => {
+    appState.decoder.sampleClass = Number(dom.classSelect.value);
+    renderDecoderDebounced();
+  });
+  dom.sampleIndex.addEventListener('input', () => {
+    appState.decoder.sampleIndex = Number(dom.sampleIndex.value);
+    renderDecoderDebounced();
+  });
+  dom.snrControl.addEventListener('input', () => {
+    appState.decoder.snrDb = Number(dom.snrControl.value);
+    renderDecoderDebounced();
+  });
+  dom.encodingSelect.addEventListener('change', () => {
+    appState.decoder.encoding = dom.encodingSelect.value;
+    if (appState.snn || appState.mlp || appState.results) resetDecoder();
+    announce('Encoding changed. Train both models again for a clean comparison.');
+    renderDecoderDebounced();
+  });
+  const lesionChanged = debounce(() => {
+    updateControlReadouts();
+    if (appState.snn && appState.mlp) evaluateDecoder(false);
+    else renderDecoderPreview();
+    persistSettings();
+  }, 100);
+  dom.lesionFraction.addEventListener('input', () => {
+    appState.decoder.lesionFraction = Number(dom.lesionFraction.value);
+    lesionChanged();
+  });
+  for (const input of document.querySelectorAll('input[name="lesionMode"]')) {
+    input.addEventListener('change', () => {
+      appState.decoder.lesionMode = input.value;
+      lesionChanged();
+    });
+  }
+
+  window.addEventListener('resize', debounce(() => {
+    renderBiophysics();
+    renderDecoderPreview();
+    renderLossPlot();
+    if (appState.results) updateDecoderReadouts();
+  }, 160));
+}
+
+function initialize() {
+  loadSettings();
+  syncControlsFromState();
+  wireEvents();
+  renderBiophysics();
+  renderDecoderPreview();
+  renderLossPlot();
+  renderLinePlot(dom.noiseSweepPlot, [], { height: 165, emptyText: 'Train models for the noise sweep' });
+  renderLinePlot(dom.lesionCurvePlot, [], { height: 165, emptyText: 'Train models for the lesion curve' });
+  renderEmptyState(dom.snnConfusion, 'Train both models to fill the SNN confusion matrix.');
+  renderEmptyState(dom.annConfusion, 'Train both models to fill the ANN confusion matrix.');
+  renderEmptyState(dom.featureAttributionPlot, 'Train both models to compare feature attribution.');
+  renderReport();
+  ensureDataset();
+  announce('NeuroGate Studio ready. Synthetic biophysics and decoder benches loaded.');
+}
+
+initialize();

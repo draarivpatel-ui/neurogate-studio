@@ -1,0 +1,497 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-13T20:14:16Z",
+  "title": "Design System: NeuroGate Studio",
+  "extensions": {
+    "colorMeta": {
+      "graphite-page": {
+        "role": "neutral",
+        "displayName": "Graphite Page",
+        "canonical": "#0d1214",
+        "tonalRamp": [
+          "oklch(15.0% 0.006 224.0)",
+          "oklch(26.4% 0.007 224.0)",
+          "oklch(37.9% 0.008 224.0)",
+          "oklch(49.3% 0.009 224.0)",
+          "oklch(60.7% 0.009 224.0)",
+          "oklch(72.1% 0.008 224.0)",
+          "oklch(83.6% 0.006 224.0)",
+          "oklch(95.0% 0.004 224.0)"
+        ]
+      },
+      "graphite-panel": {
+        "role": "neutral",
+        "displayName": "Graphite Panel",
+        "canonical": "#151c20",
+        "tonalRamp": [
+          "oklch(15.0% 0.008 233.2)",
+          "oklch(26.4% 0.011 233.2)",
+          "oklch(37.9% 0.012 233.2)",
+          "oklch(49.3% 0.013 233.2)",
+          "oklch(60.7% 0.013 233.2)",
+          "oklch(72.1% 0.011 233.2)",
+          "oklch(83.6% 0.009 233.2)",
+          "oklch(95.0% 0.006 233.2)"
+        ]
+      },
+      "graphite-panel-raised": {
+        "role": "neutral",
+        "displayName": "Graphite Panel Raised",
+        "canonical": "#1b252a",
+        "tonalRamp": [
+          "oklch(15.0% 0.011 229.8)",
+          "oklch(26.4% 0.014 229.8)",
+          "oklch(37.9% 0.016 229.8)",
+          "oklch(49.3% 0.017 229.8)",
+          "oklch(60.7% 0.016 229.8)",
+          "oklch(72.1% 0.014 229.8)",
+          "oklch(83.6% 0.011 229.8)",
+          "oklch(95.0% 0.008 229.8)"
+        ]
+      },
+      "graphite-ink": {
+        "role": "neutral",
+        "displayName": "Graphite Ink",
+        "canonical": "#edf5f2",
+        "tonalRamp": [
+          "oklch(15.0% 0.006 171.8)",
+          "oklch(26.4% 0.008 171.8)",
+          "oklch(37.9% 0.009 171.8)",
+          "oklch(49.3% 0.009 171.8)",
+          "oklch(60.7% 0.009 171.8)",
+          "oklch(72.1% 0.008 171.8)",
+          "oklch(83.6% 0.006 171.8)",
+          "oklch(95.0% 0.004 171.8)"
+        ]
+      },
+      "graphite-muted": {
+        "role": "neutral",
+        "displayName": "Graphite Muted",
+        "canonical": "#9fb3ad",
+        "tonalRamp": [
+          "oklch(15.0% 0.015 175.7)",
+          "oklch(26.4% 0.020 175.7)",
+          "oklch(37.9% 0.023 175.7)",
+          "oklch(49.3% 0.024 175.7)",
+          "oklch(60.7% 0.023 175.7)",
+          "oklch(72.1% 0.020 175.7)",
+          "oklch(83.6% 0.016 175.7)",
+          "oklch(95.0% 0.011 175.7)"
+        ]
+      },
+      "graphite-line": {
+        "role": "neutral",
+        "displayName": "Graphite Line",
+        "canonical": "#314249",
+        "tonalRamp": [
+          "oklch(15.0% 0.016 225.1)",
+          "oklch(26.4% 0.021 225.1)",
+          "oklch(37.9% 0.024 225.1)",
+          "oklch(49.3% 0.025 225.1)",
+          "oklch(60.7% 0.024 225.1)",
+          "oklch(72.1% 0.021 225.1)",
+          "oklch(83.6% 0.017 225.1)",
+          "oklch(95.0% 0.011 225.1)"
+        ]
+      },
+      "paper-page": {
+        "role": "neutral",
+        "displayName": "Paper Page",
+        "canonical": "#f4f2eb",
+        "tonalRamp": [
+          "oklch(15.0% 0.006 93.6)",
+          "oklch(26.4% 0.008 93.6)",
+          "oklch(37.9% 0.009 93.6)",
+          "oklch(49.3% 0.010 93.6)",
+          "oklch(60.7% 0.009 93.6)",
+          "oklch(72.1% 0.008 93.6)",
+          "oklch(83.6% 0.006 93.6)",
+          "oklch(95.0% 0.004 93.6)"
+        ]
+      },
+      "paper-panel": {
+        "role": "neutral",
+        "displayName": "Paper Panel",
+        "canonical": "#fffdf8",
+        "tonalRamp": [
+          "oklch(15.0% 0.004 88.6)",
+          "oklch(26.4% 0.006 88.6)",
+          "oklch(37.9% 0.007 88.6)",
+          "oklch(49.3% 0.007 88.6)",
+          "oklch(60.7% 0.007 88.6)",
+          "oklch(72.1% 0.006 88.6)",
+          "oklch(83.6% 0.005 88.6)",
+          "oklch(95.0% 0.003 88.6)"
+        ]
+      },
+      "paper-ink": {
+        "role": "neutral",
+        "displayName": "Paper Ink",
+        "canonical": "#17211f",
+        "tonalRamp": [
+          "oklch(15.0% 0.010 181.4)",
+          "oklch(26.4% 0.012 181.4)",
+          "oklch(37.9% 0.014 181.4)",
+          "oklch(49.3% 0.015 181.4)",
+          "oklch(60.7% 0.014 181.4)",
+          "oklch(72.1% 0.013 181.4)",
+          "oklch(83.6% 0.010 181.4)",
+          "oklch(95.0% 0.007 181.4)"
+        ]
+      },
+      "paper-muted": {
+        "role": "neutral",
+        "displayName": "Paper Muted",
+        "canonical": "#5f6f6a",
+        "tonalRamp": [
+          "oklch(15.0% 0.013 174.7)",
+          "oklch(26.4% 0.017 174.7)",
+          "oklch(37.9% 0.020 174.7)",
+          "oklch(49.3% 0.021 174.7)",
+          "oklch(60.7% 0.020 174.7)",
+          "oklch(72.1% 0.018 174.7)",
+          "oklch(83.6% 0.014 174.7)",
+          "oklch(95.0% 0.009 174.7)"
+        ]
+      },
+      "signal-cyan": {
+        "role": "primary",
+        "displayName": "Signal Cyan",
+        "canonical": "#47d5c5",
+        "tonalRamp": [
+          "oklch(15.0% 0.079 184.3)",
+          "oklch(26.4% 0.101 184.3)",
+          "oklch(37.9% 0.116 184.3)",
+          "oklch(49.3% 0.122 184.3)",
+          "oklch(60.7% 0.117 184.3)",
+          "oklch(72.1% 0.103 184.3)",
+          "oklch(83.6% 0.082 184.3)",
+          "oklch(95.0% 0.055 184.3)"
+        ]
+      },
+      "signal-cyan-strong": {
+        "role": "primary",
+        "displayName": "Signal Cyan Strong",
+        "canonical": "#8ae9dc",
+        "tonalRamp": [
+          "oklch(15.0% 0.060 184.5)",
+          "oklch(26.4% 0.077 184.5)",
+          "oklch(37.9% 0.088 184.5)",
+          "oklch(49.3% 0.093 184.5)",
+          "oklch(60.7% 0.089 184.5)",
+          "oklch(72.1% 0.079 184.5)",
+          "oklch(83.6% 0.062 184.5)",
+          "oklch(95.0% 0.042 184.5)"
+        ]
+      },
+      "signal-cyan-print": {
+        "role": "primary",
+        "displayName": "Signal Cyan Print",
+        "canonical": "#007d73",
+        "tonalRamp": [
+          "oklch(15.0% 0.060 185.1)",
+          "oklch(26.4% 0.077 185.1)",
+          "oklch(37.9% 0.089 185.1)",
+          "oklch(49.3% 0.093 185.1)",
+          "oklch(60.7% 0.090 185.1)",
+          "oklch(72.1% 0.079 185.1)",
+          "oklch(83.6% 0.063 185.1)",
+          "oklch(95.0% 0.042 185.1)"
+        ]
+      },
+      "synapse-blue": {
+        "role": "secondary",
+        "displayName": "Synapse Blue",
+        "canonical": "#9db8ff",
+        "tonalRamp": [
+          "oklch(15.0% 0.068 268.0)",
+          "oklch(26.4% 0.088 268.0)",
+          "oklch(37.9% 0.101 268.0)",
+          "oklch(49.3% 0.106 268.0)",
+          "oklch(60.7% 0.102 268.0)",
+          "oklch(72.1% 0.090 268.0)",
+          "oklch(83.6% 0.071 268.0)",
+          "oklch(95.0% 0.048 268.0)"
+        ]
+      },
+      "synapse-blue-print": {
+        "role": "secondary",
+        "displayName": "Synapse Blue Print",
+        "canonical": "#4f67c8",
+        "tonalRamp": [
+          "oklch(15.0% 0.098 270.2)",
+          "oklch(26.4% 0.127 270.2)",
+          "oklch(37.9% 0.145 270.2)",
+          "oklch(49.3% 0.153 270.2)",
+          "oklch(60.7% 0.147 270.2)",
+          "oklch(72.1% 0.130 270.2)",
+          "oklch(83.6% 0.102 270.2)",
+          "oklch(95.0% 0.069 270.2)"
+        ]
+      },
+      "lesion-amber": {
+        "role": "tertiary",
+        "displayName": "Lesion Amber",
+        "canonical": "#e8bc52",
+        "tonalRamp": [
+          "oklch(15.0% 0.085 86.4)",
+          "oklch(26.4% 0.110 86.4)",
+          "oklch(37.9% 0.126 86.4)",
+          "oklch(49.3% 0.132 86.4)",
+          "oklch(60.7% 0.128 86.4)",
+          "oklch(72.1% 0.113 86.4)",
+          "oklch(83.6% 0.089 86.4)",
+          "oklch(95.0% 0.060 86.4)"
+        ]
+      },
+      "lesion-amber-print": {
+        "role": "tertiary",
+        "displayName": "Lesion Amber Print",
+        "canonical": "#9a6b00",
+        "tonalRamp": [
+          "oklch(15.0% 0.076 78.3)",
+          "oklch(26.4% 0.097 78.3)",
+          "oklch(37.9% 0.112 78.3)",
+          "oklch(49.3% 0.117 78.3)",
+          "oklch(60.7% 0.113 78.3)",
+          "oklch(72.1% 0.099 78.3)",
+          "oklch(83.6% 0.078 78.3)",
+          "oklch(95.0% 0.053 78.3)"
+        ]
+      },
+      "convergence-green": {
+        "role": "tertiary",
+        "displayName": "Convergence Green",
+        "canonical": "#6ed79b",
+        "tonalRamp": [
+          "oklch(15.0% 0.085 156.6)",
+          "oklch(26.4% 0.109 156.6)",
+          "oklch(37.9% 0.125 156.6)",
+          "oklch(49.3% 0.131 156.6)",
+          "oklch(60.7% 0.126 156.6)",
+          "oklch(72.1% 0.111 156.6)",
+          "oklch(83.6% 0.088 156.6)",
+          "oklch(95.0% 0.059 156.6)"
+        ]
+      },
+      "convergence-green-print": {
+        "role": "tertiary",
+        "displayName": "Convergence Green Print",
+        "canonical": "#23774b",
+        "tonalRamp": [
+          "oklch(15.0% 0.069 156.1)",
+          "oklch(26.4% 0.088 156.1)",
+          "oklch(37.9% 0.101 156.1)",
+          "oklch(49.3% 0.106 156.1)",
+          "oklch(60.7% 0.102 156.1)",
+          "oklch(72.1% 0.090 156.1)",
+          "oklch(83.6% 0.071 156.1)",
+          "oklch(95.0% 0.048 156.1)"
+        ]
+      },
+      "risk-red": {
+        "role": "tertiary",
+        "displayName": "Risk Red",
+        "canonical": "#ef7676",
+        "tonalRamp": [
+          "oklch(15.0% 0.097 21.6)",
+          "oklch(26.4% 0.124 21.6)",
+          "oklch(37.9% 0.143 21.6)",
+          "oklch(49.3% 0.150 21.6)",
+          "oklch(60.7% 0.144 21.6)",
+          "oklch(72.1% 0.127 21.6)",
+          "oklch(83.6% 0.100 21.6)",
+          "oklch(95.0% 0.068 21.6)"
+        ]
+      },
+      "risk-red-print": {
+        "role": "tertiary",
+        "displayName": "Risk Red Print",
+        "canonical": "#b73535",
+        "tonalRamp": [
+          "oklch(15.0% 0.108 25.0)",
+          "oklch(26.4% 0.138 25.0)",
+          "oklch(37.9% 0.159 25.0)",
+          "oklch(49.3% 0.167 25.0)",
+          "oklch(60.7% 0.161 25.0)",
+          "oklch(72.1% 0.142 25.0)",
+          "oklch(83.6% 0.112 25.0)",
+          "oklch(95.0% 0.075 25.0)"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "display": {
+        "displayName": "Display",
+        "purpose": "The product title only. It stands alone without an eyebrow or tagline."
+      },
+      "headline": {
+        "displayName": "Headline",
+        "purpose": "Major benches such as the biophysics lab, decoder, and report."
+      },
+      "title": {
+        "displayName": "Title",
+        "purpose": "Instrument panel titles and measurement groups."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Explanatory, safety, method, and report copy."
+      },
+      "label": {
+        "displayName": "Label",
+        "purpose": "Control labels, table headers, axis text, and measurement captions."
+      }
+    },
+    "shadows": [
+      {
+        "name": "instrument-ambient-dark",
+        "value": "0 14px 38px rgba(0, 0, 0, 0.28)",
+        "purpose": "Low ambient separation for dark instrument panels."
+      },
+      {
+        "name": "instrument-ambient-light",
+        "value": "0 12px 34px rgba(35, 43, 40, 0.11)",
+        "purpose": "Low ambient separation for light instrument panels."
+      }
+    ],
+    "motion": [
+      {
+        "name": "state-lift",
+        "value": "transform 160ms ease-out, border-color 160ms ease-out, background 160ms ease-out",
+        "purpose": "Small responsive state change on buttons and controls."
+      },
+      {
+        "name": "reduced-motion",
+        "value": "transition-duration: 0.01ms; animation-duration: 0.01ms",
+        "purpose": "Honors prefers-reduced-motion by removing sustained motion."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "bench-readout-collapse",
+        "value": "1180px"
+      },
+      {
+        "name": "single-column-evidence-first",
+        "value": "820px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "The main irreversible-forward laboratory action, used for print and training emphasis.",
+      "html": "<button class=\"ds-btn-primary\" type=\"button\">Print summary</button>",
+      "css": ".ds-btn-primary { min-height: 38px; border: 1px solid var(--accent, #47d5c5); border-radius: 10px; padding: 8px 12px; cursor: pointer; font-weight: 720; color: var(--accent-contrast, #0d1214); background: var(--accent, #47d5c5); transition: transform 160ms ease-out, border-color 160ms ease-out, background 160ms ease-out; } .ds-btn-primary:hover { transform: translateY(-1px); background: var(--accent-strong, #8ae9dc); } .ds-btn-primary:focus-visible { outline: 3px solid var(--focus, #8ae9dc); outline-offset: 3px; }"
+    },
+    {
+      "name": "Secondary Button",
+      "kind": "button",
+      "refersTo": "button-secondary",
+      "description": "A compact neutral laboratory action such as save, bookmark, export, reset, or theme switching.",
+      "html": "<button class=\"ds-btn-secondary\" type=\"button\">Save lab</button>",
+      "css": ".ds-btn-secondary { min-height: 38px; border: 1px solid var(--line-strong, #56707a); border-radius: 10px; padding: 8px 12px; cursor: pointer; font-weight: 720; color: var(--text, #edf5f2); background: var(--surface, #151c20); transition: transform 160ms ease-out, border-color 160ms ease-out, background 160ms ease-out; } .ds-btn-secondary:hover { transform: translateY(-1px); border-color: var(--accent, #47d5c5); background: var(--accent-soft, rgba(71, 213, 197, 0.13)); } .ds-btn-secondary:focus-visible { outline: 3px solid var(--focus, #8ae9dc); outline-offset: 3px; }"
+    },
+    {
+      "name": "Input Field",
+      "kind": "input",
+      "refersTo": "input-field",
+      "description": "A compact native-feeling control surface for model, class, encoding, and preset selection.",
+      "html": "<select class=\"ds-input-field\"><option>Healthy</option></select>",
+      "css": ".ds-input-field { min-height: 40px; border: 1px solid var(--line-strong, #56707a); border-radius: 10px; padding: 8px 10px; color: var(--text, #edf5f2); background: var(--surface-2, #1b252a); font: inherit; } .ds-input-field:focus-visible { outline: 3px solid var(--focus, #8ae9dc); outline-offset: 2px; border-color: var(--accent, #47d5c5); }"
+    },
+    {
+      "name": "Navigation Link",
+      "kind": "nav",
+      "refersTo": "nav-link",
+      "description": "A pill-shaped bench destination link that remains visible instead of hiding behind a menu.",
+      "html": "<a class=\"ds-nav-link\" href=\"#biophysics\">Biophysics lab</a>",
+      "css": ".ds-nav-link { display: inline-flex; align-items: center; min-height: 32px; border: 1px solid transparent; border-radius: 999px; padding: 7px 11px; color: var(--muted, #9fb3ad); font-size: 0.93rem; font-weight: 720; text-decoration: none; } .ds-nav-link:hover { color: var(--text, #edf5f2); border-color: var(--line, #314249); background: var(--surface-2, #1b252a); } .ds-nav-link:focus-visible { outline: 3px solid var(--focus, #8ae9dc); outline-offset: 3px; }"
+    },
+    {
+      "name": "Instrument Panel",
+      "kind": "card",
+      "refersTo": "instrument-panel",
+      "description": "The bordered evidence container used for plots, measurements, tables, and report blocks.",
+      "html": "<section class=\"ds-instrument-panel\"><h3>Live measurements</h3><p>Resting potential -64.95 mV</p></section>",
+      "css": ".ds-instrument-panel { min-width: 0; border: 1px solid var(--line, #314249); border-radius: 14px; padding: 16px; color: var(--text, #edf5f2); background: var(--surface, #151c20); box-shadow: var(--shadow, 0 14px 38px rgba(0, 0, 0, 0.28)); } .ds-instrument-panel h3 { margin: 0 0 10px; font-size: 1rem; line-height: 1.08; letter-spacing: -0.012em; } .ds-instrument-panel p { margin: 0; font-variant-numeric: tabular-nums; }"
+    },
+    {
+      "name": "Boundary Notice",
+      "kind": "custom",
+      "refersTo": "instrument-panel",
+      "description": "The permanent amber educational and non-medical boundary, visible without dismissal.",
+      "html": "<div class=\"ds-boundary\"><strong>Educational and non-medical boundary.</strong> Synthetic teaching signals only.</div>",
+      "css": ".ds-boundary { max-width: 60ch; border: 1px solid var(--warning, #e8bc52); border-radius: 12px; padding: 12px 14px; color: var(--text, #edf5f2); background: var(--warning-soft, rgba(232, 188, 82, 0.15)); font-size: 0.94rem; line-height: 1.45; } .ds-boundary strong { color: var(--warning, #e8bc52); }"
+    },
+    {
+      "name": "Measurement Row",
+      "kind": "custom",
+      "refersTo": "instrument-panel",
+      "description": "A hairline-separated label and tabular value pair for live scientific readouts.",
+      "html": "<div class=\"ds-measurement-row\"><span>Peak voltage</span><strong>45.03 mV</strong></div>",
+      "css": ".ds-measurement-row { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; border-bottom: 1px solid var(--line, #314249); padding-bottom: 7px; color: var(--text, #edf5f2); font-variant-numeric: tabular-nums; } .ds-measurement-row span { color: var(--muted, #9fb3ad); } .ds-measurement-row strong { text-align: right; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Laboratory Notebook",
+    "overview": "NeuroGate Studio treats neuroscience evidence as something a student can measure, perturb, and reconcile. The interface is a grid-ruled laboratory notebook translated into a precise instrument shell. It is dense because the product is a bench, not a brochure, but every dense region has a measurable job: trace, control, readout, comparison, or report.\n\nThe system is restrained rather than decorative. Graphite and paper neutrals carry the structure, cyan marks live signal and focus, blue separates the conventional ANN, amber warns that a lesion or safety boundary needs attention, and green marks convergence. The title stands alone. Scientific evidence, not a marketing tagline, explains the product.",
+    "keyCharacteristics": [
+      "Evidence-first bench layouts with controls, live plots, and measurements visible as one system.",
+      "A 28px ruled measurement grid behind the work surface.",
+      "Dual graphite and paper themes with the same semantic color roles.",
+      "Compact system typography, balanced headings, and tabular numerals for measurements.",
+      "Hairline borders, gentle radii, and low ambient shadows instead of ornamental depth."
+    ],
+    "rules": [
+      {
+        "name": "The Signal Only Rule",
+        "body": "Cyan is reserved for active signal, selected state, focus-adjacent emphasis, and the primary action. It is not a general decoration color.",
+        "section": "colors"
+      },
+      {
+        "name": "The Amber Means Perturbation Rule",
+        "body": "Amber appears only where the visitor is being warned or is damaging the model through a lesion. It must not become a generic highlight.",
+        "section": "colors"
+      },
+      {
+        "name": "The Two-Ink Rule",
+        "body": "Text is never pure black or pure white. Graphite ink and paper ink keep the notebook surface softer while preserving contrast.",
+        "section": "colors"
+      },
+      {
+        "name": "The Measurement Numerals Rule",
+        "body": "Measurements, confusion matrices, metrics, and plot axes use tabular numerals so changing values do not jitter.",
+        "section": "typography"
+      },
+      {
+        "name": "The No Announcement Rule",
+        "body": "A heading never carries an eyebrow, kicker, section number, or tagline. The heading and the evidence beside it do the work.",
+        "section": "typography"
+      },
+      {
+        "name": "The Border First Rule",
+        "body": "A panel earns separation from its border and surface tone first. Shadow is support, never the sole container.",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "Do keep the measurement grid visible but quieter than the data.",
+      "Do use cyan for live signal and active state, blue for ANN comparison, amber for warning or lesion state, and green for convergence.",
+      "Do preserve the evidence-first mobile order.",
+      "Do keep plot labels inside the measured SVG viewport.",
+      "Do use tabular numerals for values that update.",
+      "Do keep both themes semantically identical."
+    ],
+    "donts": [
+      "Don't add an eyebrow, kicker, section number, or tagline around the product title.",
+      "Don't introduce external fonts, icon fonts, analytics, or network-loaded decoration.",
+      "Don't use hard offset shadows, glass panels, gradient text, or decorative blur.",
+      "Don't turn warning amber into a general accent.",
+      "Don't nest decorative cards inside instrument panels.",
+      "Don't let prose or plot content create horizontal page overflow at mobile widths."
+    ]
+  }
+}

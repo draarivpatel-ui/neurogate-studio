@@ -1,0 +1,13 @@
+{
+  "name": "neurogate-studio",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Offline neuroscience and artificial intelligence laboratory with deterministic browser and Node execution.",
+  "scripts": {
+    "test": "node --test"
+  },
+  "dependencies": {},
+  "devDependencies": {},
+  "license": "MIT"
+}

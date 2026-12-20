@@ -12,6 +12,8 @@ export const NEUROAI_CONSTANTS = Object.freeze({
   macPicojoules: 3.7,
   sopPicojoules: 0.9,
   cleanSnrDb: 30,
+  spikeBackgroundHz: 8,
+  noiseSeeds: Object.freeze([101, 202, 303, 404, 505]),
   lesionSeed: 51
 });
 
@@ -167,7 +169,7 @@ function addNoise(clean, fs, snrDb, normal) {
   });
 }
 
-export function generateSyntheticSample(classIndex, sampleIndex = 0, options = {}) {
+function buildRawSample(classIndex, sampleIndex, options) {
   const fs = finiteOr(options.fs, NEUROAI_CONSTANTS.fs);
   const duration = finiteOr(options.duration, NEUROAI_CONSTANTS.duration);
   const channels = finiteOr(options.channels, NEUROAI_CONSTANTS.channels);
@@ -184,7 +186,7 @@ export function generateSyntheticSample(classIndex, sampleIndex = 0, options = {
   const waveform = addNoise(clean, fs, snrDb, normal);
   const spikeTrain = generateSpikeTrain(classIndex, neurons, bins, duration, rng);
   const info = SIGNAL_CLASSES[classIndex] || SIGNAL_CLASSES[0];
-  const sample = {
+  return {
     classIndex,
     sampleIndex,
     seed,
@@ -200,7 +202,11 @@ export function generateSyntheticSample(classIndex, sampleIndex = 0, options = {
     waveform,
     spikeTrain
   };
-  sample.features = extractFeatures(waveform, spikeTrain, { fs, duration });
+}
+
+export function generateSyntheticSample(classIndex, sampleIndex = 0, options = {}) {
+  const sample = buildRawSample(classIndex, sampleIndex, options);
+  sample.features = extractFeatures(sample.waveform, sample.spikeTrain, { fs: sample.fs, duration: sample.duration });
   return sample;
 }
 
@@ -390,8 +396,54 @@ export function generateDataset(options = {}) {
   };
 }
 
+// Share of the recorded power that is noise at a given SNR. The same share drives both inputs.
+export function noiseShare(snrDb) {
+  return 1 / (1 + 10 ** (snrDb / 10));
+}
+
+// Replaces each spike bin, with probability equal to the noise share, by class-neutral background firing.
+export function corruptSpikeTrain(spikeTrain, snrDb, rng, options = {}) {
+  const duration = finiteOr(options.duration, NEUROAI_CONSTANTS.duration);
+  const backgroundHz = finiteOr(options.spikeBackgroundHz, NEUROAI_CONSTANTS.spikeBackgroundHz);
+  const share = noiseShare(snrDb);
+  return spikeTrain.map((row) => {
+    const probability = clamp((backgroundHz * duration) / row.length, 0, 1);
+    return row.map((value) => {
+      const replaceDraw = rng();
+      const spikeDraw = rng();
+      if (replaceDraw >= share) return value;
+      return spikeDraw < probability ? 1 : 0;
+    });
+  });
+}
+
+// Same underlying sample, with noise matched across the waveform and the spike train.
+export function generateNoisySample(classIndex, sampleIndex = 0, options = {}) {
+  const snrDb = finiteOr(options.snrDb, NEUROAI_CONSTANTS.cleanSnrDb);
+  const noiseSeed = finiteOr(options.noiseSeed, NEUROAI_CONSTANTS.noiseSeeds[0]);
+  // 60 dB and above is the generator's noise-free setting.
+  const clean = buildRawSample(classIndex, sampleIndex, { ...options, snrDb: 60 });
+  const normal = makeNormalRng((clean.seed ^ Math.imul(noiseSeed, 0x9E3779B1)) >>> 0);
+  const rng = makeRng((clean.seed ^ Math.imul(noiseSeed, 0x85EBCA6B)) >>> 0);
+  const waveform = addNoise(clean.waveform, clean.fs, snrDb, normal);
+  const spikeTrain = corruptSpikeTrain(clean.spikeTrain, snrDb, rng, {
+    duration: clean.duration,
+    spikeBackgroundHz: options.spikeBackgroundHz
+  });
+  return {
+    ...clean,
+    snrDb,
+    noiseSeed,
+    waveform,
+    spikeTrain,
+    features: extractFeatures(waveform, spikeTrain, { fs: clean.fs, duration: clean.duration })
+  };
+}
+
 export function regenerateLike(sample, snrDb, options = {}) {
-  return generateSyntheticSample(sample.classIndex, sample.sampleIndex, {
+  return generateNoisySample(sample.classIndex, sample.sampleIndex, {
+    noiseSeed: options.noiseSeed,
+    spikeBackgroundHz: options.spikeBackgroundHz,
     seed: finiteOr(options.seed, NEUROAI_CONSTANTS.seed),
     snrDb,
     fs: sample.fs,
@@ -809,12 +861,17 @@ export function compareEnergy(snnModel, annModel, samples, options = {}) {
     snn,
     ann,
     efficiencyRatio: ratio,
-    formula: 'ANN energy = dense MACs x 3.7 pJ. SNN energy = spike-triggered synaptic operations x 0.9 pJ. Ratio = ANN pJ / SNN pJ.',
+    operationRatio: ann.meanMacs > 0 ? snn.meanSops / ann.meanMacs : Infinity,
+    formula: 'ANN energy = dense MACs x 3.7 pJ. SNN energy = spike-triggered synaptic operations x 0.9 pJ. Ratio = ANN pJ / SNN pJ. The per-operation costs are assumed, not measured, and membrane updates are not counted.',
     constants: {
       macPicojoules: NEUROAI_CONSTANTS.macPicojoules,
       sopPicojoules: NEUROAI_CONSTANTS.sopPicojoules
     }
   };
+}
+
+export function describeEnergy(energy) {
+  return `The SNN runs ${energy.snn.meanSops.toFixed(1)} sparse synaptic operations per sample and the ANN runs ${energy.ann.meanMacs.toFixed(0)} dense MACs, so the SNN does ${energy.operationRatio.toFixed(2)}x the operation count. The estimated energy difference comes from the assumed cost of ${energy.constants.sopPicojoules} pJ per accumulate (AC) and ${energy.constants.macPicojoules} pJ per multiply-accumulate (MAC). It is not a hardware measurement.`;
 }
 
 export function hiddenActivityRanking(model, samples, kind = model.kind) {
@@ -857,12 +914,50 @@ export function evaluateLesionCurve(snnModel, annModel, referenceSamples, testSa
 }
 
 export function evaluateNoiseSweep(snnModel, annModel, testSamples, snrValues, options = {}) {
+  const noiseSeeds = options.noiseSeeds || NEUROAI_CONSTANTS.noiseSeeds;
   return snrValues.map((snrDb) => {
-    const noisy = testSamples.map((sample) => regenerateLike(sample, snrDb, options));
-    const snn = evaluateClassifier(snnModel, noisy, { kind: 'snn' });
-    const ann = evaluateClassifier(annModel, noisy, { kind: 'mlp' });
-    return { snrDb, snnAccuracy: snn.accuracy, annAccuracy: ann.accuracy };
+    const runs = noiseSeeds.map((noiseSeed) => {
+      const noisy = testSamples.map((sample) => regenerateLike(sample, snrDb, { ...options, noiseSeed }));
+      return {
+        noiseSeed,
+        snnAccuracy: evaluateClassifier(snnModel, noisy, { kind: 'snn' }).accuracy,
+        annAccuracy: evaluateClassifier(annModel, noisy, { kind: 'mlp' }).accuracy
+      };
+    });
+    const snn = runs.map((run) => run.snnAccuracy);
+    const ann = runs.map((run) => run.annAccuracy);
+    return {
+      snrDb,
+      snnAccuracy: mean(snn),
+      annAccuracy: mean(ann),
+      snnRange: [Math.min(...snn), Math.max(...snn)],
+      annRange: [Math.min(...ann), Math.max(...ann)],
+      runs
+    };
   });
+}
+
+// A network leads only when it beats the other on every noise seed. Anything else is not a clear win.
+export function noiseLeader(row) {
+  if (row.runs.every((run) => run.snnAccuracy === run.annAccuracy)) return 'tie';
+  if (row.runs.every((run) => run.snnAccuracy > run.annAccuracy)) return 'snn';
+  if (row.runs.every((run) => run.annAccuracy > run.snnAccuracy)) return 'ann';
+  return 'mixed';
+}
+
+export function describeNoiseRow(row) {
+  const percent = (value) => `${(value * 100).toFixed(1)}%`;
+  const total = row.runs.length;
+  const snnWins = row.runs.filter((run) => run.snnAccuracy > run.annAccuracy).length;
+  const annWins = row.runs.filter((run) => run.annAccuracy > run.snnAccuracy).length;
+  const ties = total - snnWins - annWins;
+  const verdict = {
+    tie: `The two networks tie on all ${total} noise seeds`,
+    snn: `The SNN leads on all ${total} noise seeds`,
+    ann: `The ANN leads on all ${total} noise seeds`,
+    mixed: `Across ${total} noise seeds the ANN leads on ${annWins}, the SNN leads on ${snnWins}, and ${ties} ${ties === 1 ? 'is a tie' : 'are ties'}`
+  }[noiseLeader(row)];
+  return `At ${row.snrDb} dB the SNN averages ${percent(row.snnAccuracy)} and the ANN averages ${percent(row.annAccuracy)}. ${verdict}.`;
 }
 
 export function featureAttribution(model, samples, kind = model.kind, options = {}) {

@@ -4,6 +4,26 @@ NeuroGate Studio is a complete offline neuroscience and artificial intelligence 
 
 The application is educational. Every waveform and spike train is synthetic, generated locally, and clearly labeled. It is not a medical device, not a clinical EEG product, and not a diagnostic tool.
 
+Try it live at https://aariv.xyz/neurogate-studio/
+
+## Potential Impact
+
+NeuroGate Studio is designed for AP Biology and introductory neuroscience classrooms that do not have a wet-lab patch-clamp rig. Recording a real neuron takes specialized equipment, live tissue, and training. Here a student can block sodium channels and see the action potential disappear in a browser, with no account and no install.
+
+Students could use it to learn three things.
+
+1. How sodium and potassium conductances create a spike, and why a channel block silences it.
+2. How a network can compute with spikes, and how that differs from an ordinary artificial neural network.
+3. How to question a result by adding noise, repeating it over several seeds, and checking the assumptions behind a number.
+
+The bridge between neuroscience and AI is the spike itself. The first bench shows a spike as a biological event made by ion channels. The second bench uses a simplified spiking neuron as the computing unit of a classifier and trains it beside a conventional network on the same signals. Students see what the biological idea keeps, what it simplifies, and where it does not win.
+
+This is intended use. The project has not been tested in a classroom, and it makes no claim about measured learning gains.
+
+## Guided demo
+
+Select **Run Guided Demo** at the top of the page. It blocks sodium channels in a healthy neuron, trains both networks, and ends on the noise test. Your own neuron settings are restored after the first step.
+
 ## Run the application
 
 No install step is required.
@@ -102,21 +122,33 @@ The spiking network uses leaky integrate-and-fire hidden neurons over 24 discret
 
 ## Energy accounting
 
-The energy comparison is intentionally transparent and conservative.
+The energy comparison is an estimate, and every part of it is shown.
 
 ```text
 ANN dense MACs = input_size x hidden_size + hidden_size x output_size
 ANN energy = dense MACs x 3.7 pJ
 SNN SOPs = input spike events x hidden fanout + hidden spike events x output fanout
 SNN energy = spike-triggered SOPs x 0.9 pJ
-efficiency ratio = ANN pJ / SNN pJ
+energy ratio     = ANN pJ / SNN pJ
 ```
 
-These are educational estimates, not measurements of a particular chip. The point is to make the computational difference visible. The ANN performs dense work every inference, while the spiking network performs synaptic work only when spike events occur.
+With rate encoding the spiking network runs about 401 sparse synaptic operations per sample and the ANN runs 224 dense MACs. The spiking network therefore does about 1.79 times as many operations, not fewer. The estimated ANN energy is still 2.29 times the SNN estimate, and that difference comes entirely from assuming 0.9 pJ for an accumulate (AC) and 3.7 pJ for a multiply-accumulate (MAC). With latency encoding the ratio is 1.23.
+
+These are educational estimates, not measurements of a chip. The count leaves out the 384 membrane leak updates the spiking network makes per sample (24 steps for 16 neurons). Charging those at the MAC cost would erase the gap, and a test in the suite checks that statement.
 
 ## Noise and lesion experiments
 
-The noise control regenerates the same seeded sample at a selected signal-to-noise ratio. The robustness plot evaluates both trained models across multiple SNR values without retraining.
+The noise test corrupts both inputs by the same share. At a given signal-to-noise ratio the noise share is `1 / (1 + 10^(SNR / 10))`, which is 50 percent at 0 dB. The waveform receives Gaussian noise that makes up that share of its total power. Each spike bin is replaced, with that same probability, by background firing at 8 Hz, the base rate the generator starts from before any class-specific change. Both trained networks then classify the same corrupted samples without retraining.
+
+Each result is the mean over five fixed noise seeds on 32 held-out samples. The last column counts the seeds each network wins. These are the rate-encoded results.
+
+| SNR | SNN mean (range) | ANN mean (range) | Seeds won |
+| --- | --- | --- | --- |
+| 10 to 30 dB | 100.0% | 100.0% | All 5 tied |
+| 0 dB | 84.4% (78.1 to 90.6) | 96.9% (93.8 to 100.0) | ANN 5, SNN 0 |
+| -5 dB | 60.0% (50.0 to 68.8) | 75.0% (68.8 to 84.4) | ANN 4, SNN 0, tied 1 |
+
+The ordinary network is more robust here at both 0 dB and -5 dB. The order at -5 dB depends on the assumed background rate. At 10 Hz the means are 54.4% for the SNN and 57.5% for the ANN, and at 12 Hz they are 59.4% and 46.9%. The seeds vary the noise only. They do not retrain the networks, so this is not evidence about spiking networks in general.
 
 The lesion sandbox silences a selected fraction of hidden neurons in both models. Random lesions use fixed seed 51 and are reproducible; the curve is one deterministic lesion ordering rather than a confidence interval. Top-active lesions rank neurons by mean activity on the training data. The spike raster, accuracy table, lesion curve, and feature-attribution bars update from the same lesion state.
 
@@ -126,7 +158,7 @@ Control settings are saved locally in `localStorage`. The bookmark action writes
 
 ## Honest AI disclosure
 
-Devin SWE-2.1 in T3 Code generated the implementation, tests, documentation, and submission text under human direction. The project behavior is not left as an unsupported model claim. It is checked by the deterministic `node --test` suite and by live measurements visible in the browser.
+Devin SWE-2.1 in T3 Code generated the implementation, tests, documentation, and submission text under human direction. Claude Opus 5.5 in T3 Code later revised the noise test, the energy wording, the guided demo, the tests, and the documentation. The project behavior is not left as an unsupported model claim. It is checked by the deterministic `node --test` suite and by live measurements visible in the browser.
 
 ## Safety and scientific limitations
 

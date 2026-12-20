@@ -122,7 +122,7 @@ The system is restrained rather than decorative. Graphite and paper neutrals car
 The palette is a two-theme scientific instrument palette: dark graphite for sustained laboratory reading and warm paper for print-like inspection, with semantic accents preserved across both.
 
 ### Primary
-- **Signal Cyan** (`#47d5c5` dark, `#007d73` light): live membrane traces, active controls, SNN series, focus-adjacent states, and the primary print action. Cyan means the signal or control is active.
+- **Signal Cyan** (`#47d5c5` dark, `#007d73` light): live membrane traces, active controls, SNN series, focus-adjacent states, and the guided demo button. Cyan means the signal or control is active.
 - **Signal Cyan Strong** (`#8ae9dc` dark): primary hover and high-emphasis focus support in the dark theme.
 
 ### Secondary
@@ -200,7 +200,7 @@ Borders are one-pixel hairlines. Focus rings are 3px solid outlines with a visib
 
 ### Buttons
 - **Shape:** gently curved control edge (10px radius).
-- **Primary:** signal cyan ground with graphite ink in dark mode or white ink in light mode, compact padding (8px 12px), and a minimum 38px height.
+- **Primary:** signal cyan ground with graphite ink in dark mode or white ink in light mode, compact padding (8px 12px), and a minimum 38px height. Only the guided demo button is primary, and it is larger (48px minimum height).
 - **Hover / Focus:** hover lifts by 1px and strengthens the cyan ground or border. Focus uses the standard 3px ring.
 - **Secondary:** tonal panel ground with a hairline border. Disabled state reduces opacity and removes the affordance without hiding the control.
 
@@ -229,7 +229,7 @@ Borders are one-pixel hairlines. Focus rings are 3px solid outlines with a visib
 - **Behavior:** plots measure their containers and re-render on resize. Axis domains expand to include rounded ticks instead of letting labels escape the plotting area.
 
 ### Boundary Notice
-- **Style:** amber hairline and tinted surface, compact readable measure, and full text visible without interaction.
+- **Style:** one compact line of muted text with an amber label beside the guided demo button, visible without interaction. The longer statement sits in the lab report.
 - **Behavior:** it is a permanent safety instrument, not a dismissible banner.
 
 ## Do's and Don'ts

@@ -21,7 +21,7 @@
           <button type="button" id="saveButton" class="button secondary">Save lab</button>
           <button type="button" id="bookmarkButton" class="button secondary" aria-label="Bookmark laboratory state in the URL">Bookmark</button>
           <button type="button" id="exportButton" class="button secondary">Export JSON</button>
-          <button type="button" id="printButton" class="button primary">Print summary</button>
+          <button type="button" id="printButton" class="button secondary">Print summary</button>
         </div>
       </div>
       <nav class="primary-nav" aria-label="Primary">
@@ -32,14 +32,15 @@
     </div>
   </header>
 
-  <div class="shell boundary-shell">
-    <div class="boundary" role="note" aria-label="Educational and non-medical boundary">
-      <strong>Educational and non-medical boundary.</strong>
-      All waveforms and spike trains are deterministic synthetic teaching signals generated in this browser. NeuroGate Studio is not a medical device, does not diagnose any condition, and must not be used as a clinical EEG or patient-monitoring tool.
-    </div>
-  </div>
-
   <main id="main" tabindex="-1">
+    <div class="shell start-row">
+      <button type="button" id="runDemo" class="button primary demo-button">Run Guided Demo (Block Na+ <span class="keep">-&gt; Train</span> <span class="keep">-&gt; Noise Test)</span></button>
+      <div class="boundary" role="note" aria-label="Educational and non-medical boundary">
+        <strong>Educational and non-medical boundary.</strong>
+        All data are synthetic teaching signals. This is not a medical device.
+      </div>
+    </div>
+
     <section id="biophysics" class="shell bench-section" aria-labelledby="bioTitle">
       <div class="section-heading">
         <h2 id="bioTitle">Biophysical neuron and conductance lab</h2>
@@ -189,7 +190,7 @@
       <div class="section-heading">
         <h2 id="decoderTitle">SNN versus ANN neural signal decoder</h2>
         <div class="section-actions">
-          <button type="button" id="trainBoth" class="button primary">Train both models</button>
+          <button type="button" id="trainBoth" class="button secondary">Train both models</button>
           <button type="button" id="resetDecoder" class="button secondary">Reset experiment</button>
         </div>
       </div>
@@ -244,7 +245,7 @@
 
           <details class="note-block">
             <summary>Energy accounting</summary>
-            <p>ANN energy uses dense multiply-accumulate operations. SNN energy counts only spike-triggered synaptic operations from the emitted input and hidden events. Random lesions use fixed seed 51, so the curve is a reproducible illustrative slice rather than a confidence interval. The constants are educational estimates and are printed beside every reported ratio.</p>
+            <p>ANN energy uses dense multiply-accumulate operations. SNN energy counts only spike-triggered accumulate operations from the emitted input and hidden events. The SNN runs more operations than the ANN here, so its lower estimate comes from the cheaper cost assumed for each one. Membrane leak updates are not counted, and charging them at the MAC cost would erase the gap. Random lesions use fixed seed 51, so the curve is a reproducible illustrative slice rather than a confidence interval. The constants are educational estimates and are printed beside every reported ratio.</p>
           </details>
         </aside>
 
@@ -292,10 +293,14 @@
           <dl class="measurement-list compact-list">
             <div><dt>SNN synaptic operations</dt><dd id="snnOps">0</dd></div>
             <div><dt>ANN dense MACs</dt><dd id="annOps">0</dd></div>
-            <div><dt>Energy ratio</dt><dd id="energyRatio">not trained</dd></div>
+            <div><dt>Estimated energy</dt><dd id="energyRatio">not trained</dd></div>
           </dl>
           <p id="energyFormula" class="formula-note">ANN pJ = MACs x 3.7. SNN pJ = SOPs x 0.9.</p>
-          <div id="noiseSweepPlot" class="svg-plot mini" role="img" aria-label="Noise robustness sweep"></div>
+          <section id="noiseTest" class="result-block" aria-labelledby="noiseTestTitle">
+            <h3 id="noiseTestTitle">Noise test</h3>
+            <div id="noiseSweepPlot" class="svg-plot mini" role="img" aria-label="Mean accuracy of both networks against signal-to-noise ratio"></div>
+            <div id="noiseResult"></div>
+          </section>
           <div id="lesionCurvePlot" class="svg-plot mini" role="img" aria-label="Lesion accuracy curve"></div>
         </aside>
       </div>
@@ -337,7 +342,8 @@
         <article class="panel report-panel" aria-labelledby="methodTitle">
           <h3 id="methodTitle">Method and authorship</h3>
           <p>NeuroGate Studio runs entirely in the browser with no network calls, external fonts, analytics, patient recordings, or runtime dependencies. The same ES modules power the browser application and the deterministic Node test suite.</p>
-          <p>Honest AI disclosure. Devin SWE-2.1 in T3 Code generated the implementation, documentation, tests, and this submission text under human direction. The scientific behavior is checked by deterministic automated tests and by the live equations and plots in this page.</p>
+          <p>All waveforms and spike trains are generated in this browser. NeuroGate Studio does not diagnose any condition and must not be used as a clinical EEG or patient-monitoring tool.</p>
+          <p>Honest AI disclosure. Devin SWE-2.1 in T3 Code generated the implementation, documentation, tests, and submission text under human direction. Claude Opus 5.5 in T3 Code later revised the noise test, energy wording, guided demo, tests, and documentation. The scientific behavior is checked by deterministic automated tests and by the live equations and plots in this page.</p>
           <p>The dataset is synthetic and class-balanced by construction. Its purpose is education about decoding methodology, spike computation, energy accounting, and lesion tolerance. It is not evidence of clinical performance.</p>
         </article>
       </div>
@@ -350,6 +356,11 @@
       <p>MIT license. Public Git identity draarivpatel-ui.</p>
     </div>
   </footer>
+
+  <div id="demoBar" class="demo-bar" role="group" aria-label="Guided demo" hidden>
+    <p id="demoText"></p>
+    <button type="button" id="demoClose" class="button secondary" hidden>Close</button>
+  </div>
 
   <script type="module" src="app.js"></script>
 </body>

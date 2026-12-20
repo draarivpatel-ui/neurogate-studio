@@ -265,19 +265,42 @@ p {
   background: var(--surface);
 }
 
-.boundary-shell {
-  padding-block: 14px 0;
+.start-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 20px;
+  padding-top: 18px;
+}
+
+.demo-button {
+  min-height: 48px;
+  padding: 11px 18px;
+  font-size: 1.02rem;
 }
 
 .boundary {
-  margin-top: 0;
-  border: 1px solid var(--warning);
+  color: var(--muted);
+  font-size: 0.84rem;
+}
+
+.demo-bar {
+  position: fixed;
+  z-index: 25;
+  left: 50%;
+  bottom: 16px;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  width: min(760px, calc(100% - 20px));
+  border: 1px solid var(--accent);
   border-radius: 12px;
-  padding: 12px 14px;
-  background: var(--warning-soft);
-  color: var(--text);
-  font-size: 0.94rem;
-  max-width: 60ch;
+  padding: 12px 16px;
+  background: var(--surface);
+  box-shadow: var(--shadow);
+  font-weight: 650;
 }
 
 .boundary strong {
@@ -285,7 +308,7 @@ p {
 }
 
 .bench-section {
-  padding-block: 42px 36px;
+  padding-block: 24px 36px;
   scroll-margin-top: 150px;
 }
 
@@ -754,6 +777,28 @@ code {
   margin-top: 13px;
 }
 
+.result-block {
+  margin-top: 16px;
+  border-top: 1px solid var(--line);
+  padding-top: 14px;
+}
+
+.keep,
+.noise-table tbody th {
+  white-space: nowrap;
+}
+
+.noise-table td small {
+  display: block;
+  color: var(--muted);
+  font-size: 0.72rem;
+}
+
+.plot-panel,
+.result-block {
+  scroll-margin-top: 150px;
+}
+
 .matrix-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -950,8 +995,20 @@ code {
   }
 
   .bench-section {
-    padding-block: 30px 26px;
+    padding-block: 22px 26px;
     scroll-margin-top: 190px;
+  }
+
+  .plot-panel,
+  .result-block {
+    scroll-margin-top: 205px;
+  }
+
+  .demo-bar {
+    bottom: 10px;
+    gap: 10px;
+    padding: 10px 12px;
+    font-size: 0.88rem;
   }
 
   .header-actions {
@@ -1053,6 +1110,8 @@ code {
   }
 
   .app-header,
+  .demo-button,
+  .demo-bar,
   .control-panel,
   .section-actions,
   .app-footer,

@@ -16,12 +16,14 @@ import {
   NEUROAI_CONSTANTS,
   SIGNAL_CLASSES,
   compareEnergy,
+  describeEnergy,
+  describeNoiseRow,
   evaluateClassifier,
   evaluateLesionCurve,
   evaluateNoiseSweep,
   featureAttribution,
   generateDataset,
-  generateSyntheticSample,
+  generateNoisySample,
   predictSNN,
   selectLesionIndices,
   trainMLP,
@@ -30,7 +32,8 @@ import {
 
 const $ = (id) => document.getElementById(id);
 const STORAGE_KEY = 'neurogate-studio-state-v1';
-const REPORT_VERSION = 1;
+const REPORT_VERSION = 2;
+const NOISE_SWEEP_SNR_DB = [30, 20, 10, 0, -5];
 
 const dom = {
   themeToggle: $('themeToggle'),
@@ -39,6 +42,15 @@ const dom = {
   exportButton: $('exportButton'),
   printButton: $('printButton'),
   liveStatus: $('liveStatus'),
+  runDemo: $('runDemo'),
+  demoBar: $('demoBar'),
+  demoText: $('demoText'),
+  demoClose: $('demoClose'),
+  biophysics: $('biophysics'),
+  decoder: $('decoder'),
+  noiseTest: $('noiseTest'),
+  noiseResult: $('noiseResult'),
+  energyFormula: $('energyFormula'),
   resetBiophysics: $('resetBiophysics'),
   hhControls: $('hhControls'),
   izhControls: $('izhControls'),
@@ -143,6 +155,7 @@ const appState = {
   mlp: null,
   snn: null,
   training: false,
+  demoRunning: false,
   lastHH: null,
   lastIzh: null,
   results: null,
@@ -647,7 +660,7 @@ function ensureDataset() {
 }
 
 function currentPreviewSample() {
-  return generateSyntheticSample(appState.decoder.sampleClass, appState.decoder.sampleIndex, {
+  return generateNoisySample(appState.decoder.sampleClass, appState.decoder.sampleIndex, {
     snrDb: appState.decoder.snrDb
   });
 }
@@ -745,11 +758,18 @@ function setTrainingProgress(snnFraction, annFraction) {
   dom.annProgressText.textContent = `${annPercent}%`;
 }
 
+function updateBusyControls() {
+  dom.trainBoth.disabled = appState.training;
+  dom.resetDecoder.disabled = appState.training;
+  dom.encodingSelect.disabled = appState.training;
+  dom.runDemo.disabled = appState.training || appState.demoRunning;
+  for (const button of [dom.saveButton, dom.bookmarkButton, dom.exportButton]) button.disabled = appState.demoRunning;
+}
+
 async function trainBothModels() {
   if (appState.training) return;
   appState.training = true;
-  dom.trainBoth.disabled = true;
-  dom.resetDecoder.disabled = true;
+  updateBusyControls();
   try {
     dom.trainingStatus.textContent = 'Generating deterministic synthetic dataset';
     announce('Training started. Generating synthetic dataset.');
@@ -777,7 +797,13 @@ async function trainBothModels() {
     }
     dom.trainingStatus.textContent = 'Evaluating held-out test set, noise sweep, and lesions';
     await nextFrame();
-    evaluateDecoder(true);
+    const noiseCurve = [];
+    for (const snrDb of NOISE_SWEEP_SNR_DB) {
+      noiseCurve.push(...evaluateNoiseSweep(appState.snn, appState.mlp, appState.dataset.test, [snrDb]));
+      dom.trainingStatus.textContent = `Noise test ${noiseCurve.length} of ${NOISE_SWEEP_SNR_DB.length}`;
+      await nextFrame();
+    }
+    evaluateDecoder(noiseCurve);
     dom.trainingStatus.textContent = `Training complete with ${appState.decoder.encoding} encoding`;
     announce('Training complete. Held-out accuracy and lesion measurements are updated.');
     persistSettings();
@@ -787,12 +813,125 @@ async function trainBothModels() {
     throw error;
   } finally {
     appState.training = false;
-    dom.trainBoth.disabled = false;
-    dom.resetDecoder.disabled = false;
+    updateBusyControls();
   }
 }
 
-function evaluateDecoder(fullSweep = false) {
+function pause(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function showDemoStep(message, target) {
+  dom.demoText.textContent = message;
+  dom.demoBar.hidden = false;
+  dom.demoClose.hidden = true;
+  announce(message);
+  if (target) target.scrollIntoView({ block: 'start' });
+}
+
+async function runGuidedDemo() {
+  if (appState.demoRunning || appState.training) return;
+  appState.demoRunning = true;
+  updateBusyControls();
+  // Both benches are inert so a slider moved mid-demo cannot be mixed into the demo state.
+  dom.biophysics.inert = true;
+  dom.decoder.inert = true;
+  let held = null;
+  const restoreNeuron = () => {
+    if (!held) return;
+    appState.neuronModel = held.neuronModel;
+    appState.hh = held.hh;
+    held = null;
+    syncControlsFromState();
+    renderBiophysics();
+    renderReport();
+  };
+  try {
+    await pause(120); // lets any pending slider update finish before the settings are held
+    held = { neuronModel: appState.neuronModel, hh: appState.hh };
+    appState.neuronModel = 'hh';
+    appState.hh = { preset: 'healthy', iExt: 10, gNa: 120, gK: 36, gL: 0.3, q10: 1 };
+    syncControlsFromState();
+    renderBiophysics();
+    const healthySpikes = appState.lastHH.spikeCount;
+    const voltagePanel = dom.voltagePlot.closest('.panel');
+    showDemoStep(`Step 1 of 3. This healthy neuron fires ${healthySpikes} spikes in 90 ms.`, voltagePanel);
+    await pause(2200);
+    appState.hh.preset = 'ttx';
+    syncControlsFromState();
+    renderBiophysics();
+    showDemoStep(`Step 1 of 3. Na+ channels are partly blocked. Spikes went from ${healthySpikes} to ${appState.lastHH.spikeCount}.`, voltagePanel);
+    await pause(2800);
+    restoreNeuron();
+
+    showDemoStep('Step 2 of 3. Training a spiking network and an ordinary network on the same signals.', dom.lossPlot.closest('.panel'));
+    await trainBothModels();
+    const results = appState.results;
+    showDemoStep(`Step 2 of 3. On clean held-out signals the SNN scores ${formatPercent(results.cleanSnn.accuracy)} and the ANN scores ${formatPercent(results.cleanAnn.accuracy)}.`);
+    await pause(2400);
+
+    const zeroDb = results.noiseCurve.find((row) => row.snrDb === 0);
+    showDemoStep(`Step 3 of 3. Both synthetic inputs now carry matched noise. ${describeNoiseRow(zeroDb)}`, dom.noiseTest);
+  } catch (error) {
+    showDemoStep('The guided demo stopped because of an error. Reset the experiment and try again.');
+    throw error;
+  } finally {
+    restoreNeuron();
+    dom.biophysics.inert = false;
+    dom.decoder.inert = false;
+    appState.demoRunning = false;
+    updateBusyControls();
+    dom.demoClose.hidden = false;
+  }
+}
+
+function renderNoiseResult(rows) {
+  clearNode(dom.noiseResult);
+  const table = document.createElement('table');
+  table.className = 'metric-table noise-table';
+  const caption = document.createElement('caption');
+  caption.textContent = `Mean and range over ${rows[0].runs.length} noise seeds`;
+  table.appendChild(caption);
+  const addRow = (parent, cells, headerRow) => {
+    const tr = document.createElement('tr');
+    cells.forEach(([text, range], index) => {
+      const cell = document.createElement(headerRow || index === 0 ? 'th' : 'td');
+      if (cell.tagName === 'TH') cell.scope = headerRow ? 'col' : 'row';
+      cell.textContent = text;
+      if (range && range[0] !== range[1]) {
+        const small = document.createElement('small');
+        small.textContent = `${formatPercent(range[0])} to ${formatPercent(range[1])}`;
+        cell.appendChild(small);
+      }
+      tr.appendChild(cell);
+    });
+    parent.appendChild(tr);
+  };
+  const thead = document.createElement('thead');
+  addRow(thead, [['SNR'], ['LIF-SNN'], ['MLP-ANN']], true);
+  table.appendChild(thead);
+  const tbody = document.createElement('tbody');
+  // Harshest noise first, because that is where the networks differ.
+  for (const row of [...rows].sort((a, b) => a.snrDb - b.snrDb)) {
+    addRow(tbody, [
+      [`${row.snrDb} dB`],
+      [formatPercent(row.snnAccuracy), row.snnRange],
+      [formatPercent(row.annAccuracy), row.annRange]
+    ], false);
+  }
+  table.appendChild(tbody);
+  dom.noiseResult.appendChild(table);
+  for (const snrDb of [0, -5]) {
+    const row = rows.find((item) => item.snrDb === snrDb);
+    if (!row) continue;
+    const note = document.createElement('p');
+    note.className = 'formula-note';
+    note.textContent = describeNoiseRow(row);
+    dom.noiseResult.appendChild(note);
+  }
+}
+
+function evaluateDecoder(freshNoiseCurve = null) {
   if (!appState.snn || !appState.mlp) return;
   const dataset = ensureDataset();
   const cleanSnn = evaluateClassifier(appState.snn, dataset.test, { kind: 'snn', encoding: appState.decoder.encoding });
@@ -806,9 +945,8 @@ function evaluateDecoder(fullSweep = false) {
   });
   const lesionAnn = evaluateClassifier(appState.mlp, dataset.test, { kind: 'mlp', lesionIndices: annIndices });
   const energy = compareEnergy(appState.snn, appState.mlp, dataset.test, { encoding: appState.decoder.encoding });
-  const noiseCurve = fullSweep || !appState.results
-    ? evaluateNoiseSweep(appState.snn, appState.mlp, dataset.test, [30, 20, 10, 0, -5])
-    : appState.results.noiseCurve;
+  const noiseCurve = freshNoiseCurve
+    || (appState.results ? appState.results.noiseCurve : evaluateNoiseSweep(appState.snn, appState.mlp, dataset.test, NOISE_SWEEP_SNR_DB));
   const lesionCurve = evaluateLesionCurve(appState.snn, appState.mlp, dataset.train, dataset.test, [0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6], {
     mode: appState.decoder.lesionMode,
     seed: NEUROAI_CONSTANTS.lesionSeed
@@ -845,7 +983,9 @@ function updateDecoderReadouts() {
   dom.annLesionAccuracy.textContent = formatPercent(r.lesionAnn.accuracy, 1);
   dom.snnOps.textContent = `${r.energy.snn.meanSops.toFixed(1)} SOPs`;
   dom.annOps.textContent = `${r.energy.ann.meanMacs.toFixed(0)} MACs`;
-  dom.energyRatio.textContent = `${r.energy.efficiencyRatio.toFixed(2)}x lower modeled energy`;
+  dom.energyRatio.textContent = `ANN / SNN = ${r.energy.efficiencyRatio.toFixed(2)}x`;
+  dom.energyFormula.textContent = describeEnergy(r.energy);
+  renderNoiseResult(r.noiseCurve);
   renderLinePlot(dom.noiseSweepPlot, [
     { name: 'LIF-SNN', color: themeVar('--accent'), points: r.noiseCurve.map((row) => ({ x: row.snrDb, y: row.snnAccuracy * 100 })) },
     { name: 'MLP-ANN', color: themeVar('--ann'), points: r.noiseCurve.map((row) => ({ x: row.snrDb, y: row.annAccuracy * 100 })) }
@@ -973,9 +1113,15 @@ function renderReport() {
         ['ANN clean accuracy', formatPercent(r.cleanAnn.accuracy, 2)],
         ['SNN lesion accuracy', formatPercent(r.lesionSnn.accuracy, 2)],
         ['ANN lesion accuracy', formatPercent(r.lesionAnn.accuracy, 2)],
-        ['Mean SNN energy', `${r.energy.snn.meanEnergyPicojoules.toFixed(1)} pJ`],
-        ['Mean ANN energy', `${r.energy.ann.meanEnergyPicojoules.toFixed(1)} pJ`],
-        ['Modeled efficiency ratio', `${r.energy.efficiencyRatio.toFixed(2)}x`],
+        ['SNN operations per sample', `${r.energy.snn.meanSops.toFixed(1)} sparse SOPs`],
+        ['ANN operations per sample', `${r.energy.ann.meanMacs.toFixed(0)} dense MACs`],
+        ['Estimated SNN energy', `${r.energy.snn.meanEnergyPicojoules.toFixed(1)} pJ`],
+        ['Estimated ANN energy', `${r.energy.ann.meanEnergyPicojoules.toFixed(1)} pJ`],
+        ['ANN / SNN energy under assumed costs', `${r.energy.efficiencyRatio.toFixed(2)}x`],
+        ...r.noiseCurve.filter((row) => row.snrDb <= 0).map((row) => [
+          `Mean accuracy at ${row.snrDb} dB`,
+          `SNN ${formatPercent(row.snnAccuracy)}, ANN ${formatPercent(row.annAccuracy)}`
+        ]),
         ['Dataset seed', String(NEUROAI_CONSTANTS.seed)]
       ]
     });
@@ -1087,7 +1233,7 @@ function exportReport() {
     application: 'NeuroGate Studio',
     deterministicSeed: NEUROAI_CONSTANTS.seed,
     educationalBoundary: 'Synthetic educational signals only. Not a medical device or clinical diagnostic tool.',
-    aiDisclosure: 'Implementation, tests, documentation, and submission text generated by Devin SWE-2.1 in T3 Code under human direction.',
+    aiDisclosure: 'Implementation, tests, documentation, and submission text generated by Devin SWE-2.1 in T3 Code under human direction. Noise test, energy wording, guided demo, tests, and documentation later revised by Claude Opus 5.5 in T3 Code.',
     settings: collectSettings(),
     biophysics: appState.lastHH ? {
       restingPotentialMv: measureHHRestingPotential(currentHHParams(), { duration: 40, dt: 0.02 }),
@@ -1109,6 +1255,12 @@ function exportReport() {
       meanAnnEnergyPicojoules: r.energy.ann.meanEnergyPicojoules,
       efficiencyRatio: r.energy.efficiencyRatio,
       energyFormula: r.energy.formula,
+      energyExplanation: describeEnergy(r.energy),
+      noiseModel: {
+        seeds: NEUROAI_CONSTANTS.noiseSeeds,
+        spikeBackgroundHz: NEUROAI_CONSTANTS.spikeBackgroundHz,
+        appliedTo: ['waveform', 'spike train']
+      },
       noiseCurve: r.noiseCurve,
       lesionCurve: r.lesionCurve.map((row) => ({
         fraction: row.fraction,
@@ -1168,6 +1320,8 @@ function resetDecoder() {
   dom.snnOps.textContent = '0';
   dom.annOps.textContent = '0';
   dom.energyRatio.textContent = 'not trained';
+  dom.energyFormula.textContent = 'ANN pJ = MACs x 3.7. SNN pJ = SOPs x 0.9.';
+  clearNode(dom.noiseResult);
   renderEmptyState(dom.snnConfusion, 'Train both models to fill the SNN confusion matrix.');
   renderEmptyState(dom.annConfusion, 'Train both models to fill the ANN confusion matrix.');
   renderEmptyState(dom.featureAttributionPlot, 'Train both models to compare feature attribution.');
@@ -1196,6 +1350,11 @@ function wireEvents() {
   dom.printButton.addEventListener('click', () => window.print());
   dom.resetBiophysics.addEventListener('click', resetBiophysics);
   dom.trainBoth.addEventListener('click', trainBothModels);
+  dom.runDemo.addEventListener('click', runGuidedDemo);
+  dom.demoClose.addEventListener('click', () => {
+    dom.demoBar.hidden = true;
+    dom.runDemo.focus({ preventScroll: true });
+  });
   dom.resetDecoder.addEventListener('click', resetDecoder);
   dom.recomputeReport.addEventListener('click', () => {
     renderReport();
@@ -1263,7 +1422,7 @@ function wireEvents() {
   });
   const lesionChanged = debounce(() => {
     updateControlReadouts();
-    if (appState.snn && appState.mlp) evaluateDecoder(false);
+    if (appState.snn && appState.mlp) evaluateDecoder();
     else renderDecoderPreview();
     persistSettings();
   }, 100);

@@ -24,6 +24,8 @@ import {
   NEUROAI_CONSTANTS,
   SIGNAL_CLASSES,
   compareEnergy,
+  describeEnergy,
+  describeNoiseRow,
   encodeLatency,
   encodeRate,
   evaluateClassifier,
@@ -32,7 +34,10 @@ import {
   featureAttribution,
   fitMinMaxNormalizer,
   generateDataset,
+  generateNoisySample,
   generateSyntheticSample,
+  noiseLeader,
+  noiseShare,
   predictMLP,
   predictSNN,
   regenerateLike,
@@ -400,8 +405,92 @@ test('energy accounting obeys the published picojoule formula', () => {
   assert.ok(Math.abs(energy.snn.meanEnergyPicojoules - energy.snn.meanSops * 0.9) < 1e-9);
 });
 
-test('modeled SNN inference is more energy efficient than dense ANN inference', () => {
+test('SNN runs more operations, so its lower estimate comes only from the assumed cost per operation', () => {
+  assert.ok(energy.operationRatio > 1, `operation ratio ${energy.operationRatio}`);
+  assert.ok(Math.abs(energy.efficiencyRatio - (3.7 / 0.9) / energy.operationRatio) < 1e-9);
   assert.ok(energy.efficiencyRatio > 1, `ratio ${energy.efficiencyRatio}`);
+});
+
+test('energy explanation states the operation counts and that the costs are assumed', () => {
+  const text = describeEnergy(energy);
+  assert.ok(text.includes(energy.snn.meanSops.toFixed(1)));
+  assert.ok(text.includes(`${energy.operationRatio.toFixed(2)}x the operation count`));
+  assert.match(text, /assumed cost/);
+  assert.match(text, /not a hardware measurement/);
+});
+
+test('charging membrane leak updates at the MAC cost would erase the estimated energy gap', () => {
+  const leakUpdates = NEUROAI_CONSTANTS.snnTimeSteps * NEUROAI_CONSTANTS.hiddenSize;
+  assert.equal(leakUpdates, 384);
+  assert.ok(energy.snn.meanEnergyPicojoules + leakUpdates * 3.7 > energy.ann.meanEnergyPicojoules);
+});
+
+test('noise corrupts both the waveform features and the spike features', () => {
+  const clean = generateNoisySample(3, 2, { snrDb: 100 });
+  const noisy = generateNoisySample(3, 2, { snrDb: -5 });
+  assert.notDeepEqual(noisy.waveform, clean.waveform);
+  assert.notDeepEqual(noisy.spikeTrain, clean.spikeTrain);
+  for (const index of [2, 6, 7, 8]) assert.notEqual(noisy.features[index], clean.features[index], FEATURE_NAMES[index]);
+});
+
+test('waveform and spike corruption match the requested noise share', () => {
+  assert.equal(noiseShare(0), 0.5);
+  for (const snrDb of [10, 0, -5]) {
+    let signal = 0;
+    let noise = 0;
+    let spikesLost = 0;
+    let spikes = 0;
+    for (let index = 0; index < 24; index += 1) {
+      const clean = generateNoisySample(0, index, { snrDb: 100 });
+      const noisy = generateNoisySample(0, index, { snrDb, spikeBackgroundHz: 0 });
+      clean.waveform.forEach((row, ch) => row.forEach((value, i) => {
+        signal += value ** 2;
+        noise += (noisy.waveform[ch][i] - value) ** 2;
+      }));
+      clean.spikeTrain.forEach((row, n) => row.forEach((value, b) => {
+        spikes += value;
+        spikesLost += value - noisy.spikeTrain[n][b];
+      }));
+    }
+    assert.ok(Math.abs(noise / (signal + noise) - noiseShare(snrDb)) < 0.02, `waveform share at ${snrDb}`);
+    assert.ok(Math.abs(spikesLost / spikes - noiseShare(snrDb)) < 0.02, `spike share at ${snrDb}`);
+  }
+});
+
+test('noise is reproducible per seed and differs between seeds', () => {
+  const make = (noiseSeed) => generateNoisySample(1, 4, { snrDb: 0, noiseSeed });
+  assert.deepEqual(make(101), make(101));
+  assert.notDeepEqual(make(101).waveform, make(202).waveform);
+  assert.notDeepEqual(make(101).spikeTrain, make(202).spikeTrain);
+});
+
+test('noise sweep averages five seeds and reports the true range', () => {
+  const [row] = evaluateNoiseSweep(snn, mlp, dataset.test, [0]);
+  assert.deepEqual(row.runs.map((run) => run.noiseSeed), [...NEUROAI_CONSTANTS.noiseSeeds]);
+  assert.equal(row.runs.length, 5);
+  for (const key of ['snn', 'ann']) {
+    const values = row.runs.map((run) => run[`${key}Accuracy`]);
+    assert.ok(Math.abs(row[`${key}Accuracy`] - values.reduce((a, b) => a + b, 0) / 5) < 1e-12);
+    assert.deepEqual(row[`${key}Range`], [Math.min(...values), Math.max(...values)]);
+  }
+});
+
+test('matched noise at -5 dB hurts both networks, including the ordinary ANN', () => {
+  const [clean, harsh] = evaluateNoiseSweep(snn, mlp, dataset.test, [30, -5]);
+  assert.ok(harsh.snnAccuracy < clean.snnAccuracy - 0.1, `SNN ${harsh.snnAccuracy}`);
+  assert.ok(harsh.annAccuracy < clean.annAccuracy - 0.1, `ANN ${harsh.annAccuracy}`);
+});
+
+test('noise verdict names a leader only when it wins on every seed', () => {
+  const row = (pairs) => ({ snrDb: 0, snnAccuracy: 0.5, annAccuracy: 0.5, runs: pairs.map(([snnAccuracy, annAccuracy]) => ({ snnAccuracy, annAccuracy })) });
+  assert.equal(noiseLeader(row([[0.9, 0.8], [0.7, 0.6]])), 'snn');
+  assert.equal(noiseLeader(row([[0.8, 0.9], [0.6, 0.7]])), 'ann');
+  assert.equal(noiseLeader(row([[0.9, 0.8], [0.6, 0.7]])), 'mixed');
+  assert.equal(noiseLeader(row([[0.9, 0.8], [0.7, 0.7]])), 'mixed');
+  assert.equal(noiseLeader(row([[0.7, 0.7], [0.8, 0.8]])), 'tie');
+  assert.match(describeNoiseRow(row([[0.6, 0.7], [0.8, 0.8]])), /the ANN leads on 1, the SNN leads on 0, and 1 is a tie/);
+  assert.match(describeNoiseRow(row([[0.6, 0.7], [0.5, 0.8]])), /The ANN leads on all 2 noise seeds/);
+  assert.match(describeNoiseRow(row([[0.9, 0.8], [0.6, 0.7]])), /Across 2 noise seeds the ANN leads on 1, the SNN leads on 1, and 0 are ties/);
 });
 
 test('noise sweep returns deterministic rows for all requested SNR values', () => {
@@ -545,6 +634,25 @@ test('application includes localStorage, URL hash bookmark, export, and theme co
   assert.match(js, /location\.hash/);
   assert.match(js, /Blob/);
   assert.match(js, /dataset\.theme/);
+});
+
+test('guided demo is the only primary button and the title has no line under it', () => {
+  const html = readFileSync(join(root, 'index.html'), 'utf8');
+  const primary = html.match(/<button[^>]*class="button primary[^>]*>/g) || [];
+  assert.equal(primary.length, 1);
+  assert.match(primary[0], /id="runDemo"/);
+  assert.match(html, /<\/h1>\s*<div class="header-actions"/);
+});
+
+test('documents cover impact, the live demo, AI disclosure, and contain no em or en dashes', () => {
+  for (const file of ['README.md', 'DEVPOST_SUBMISSION_PACK.md']) {
+    const text = readFileSync(join(root, file), 'utf8');
+    assert.match(text, /^## Potential Impact$/m);
+    assert.ok(text.includes('https://aariv.xyz/neurogate-studio/'));
+    assert.match(text, /Devin SWE-2\.1/);
+    assert.match(text, /Claude Opus 5\.5/);
+    assert.equal(/[\u2013\u2014]/.test(text), false, `${file} contains a dash`);
+  }
 });
 
 test('package metadata declares zero runtime and development dependencies', () => {

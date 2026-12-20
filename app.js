@@ -31,6 +31,7 @@ import {
 } from './src/neuroai.js';
 
 import { createActionConfirmation } from './src/action_feedback.js';
+import { writeSettingsSnapshot } from './src/settings_store.js';
 
 import {
   normalizePlotSeries,
@@ -1213,11 +1214,16 @@ function collectSettings() {
   };
 }
 
+function announceStorageUnavailable() {
+  announce('Local storage is unavailable in this browser.');
+}
+
 function persistSettings() {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(collectSettings()));
+    return writeSettingsSnapshot(localStorage, STORAGE_KEY, collectSettings(), announceStorageUnavailable);
   } catch (error) {
-    announce('Local storage is unavailable in this browser.');
+    announceStorageUnavailable();
+    return false;
   }
 }
 
@@ -1405,9 +1411,10 @@ function wireEvents() {
     if (appState.results) updateDecoderReadouts();
   });
   dom.saveButton.addEventListener('click', () => {
-    persistSettings();
-    confirmSaveAction('Saved');
-    announce('Lab settings saved locally in this browser.');
+    if (persistSettings()) {
+      confirmSaveAction('Saved');
+      announce('Lab settings saved locally in this browser.');
+    }
   });
   dom.bookmarkButton.addEventListener('click', bookmarkState);
   dom.exportButton.addEventListener('click', exportReport);

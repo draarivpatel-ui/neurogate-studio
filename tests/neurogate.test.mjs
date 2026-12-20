@@ -51,6 +51,8 @@ import {
   createActionConfirmation
 } from '../src/action_feedback.js';
 
+import { writeSettingsSnapshot } from '../src/settings_store.js';
+
 import {
   normalizePlotSeries,
   summarizeBarChart,
@@ -700,6 +702,36 @@ test('visible action confirmation flashes and restores on a deterministic timer'
   assert.equal(button.classList.contains('action-confirmed'), false);
 });
 
+test('failed localStorage.setItem returns false and suppresses save success feedback', () => {
+  let writeAttempts = 0;
+  const failures = [];
+  const failingLocalStorage = {
+    setItem() {
+      writeAttempts += 1;
+      throw new Error('QuotaExceeded');
+    }
+  };
+  const failed = writeSettingsSnapshot(failingLocalStorage, 'settings-key', { theme: 'dark' }, (error) => failures.push(error.message));
+  assert.equal(failed, false);
+  assert.equal(writeAttempts, 1);
+  assert.deepEqual(failures, ['QuotaExceeded']);
+
+  const writes = [];
+  const saved = writeSettingsSnapshot({
+    setItem(key, value) {
+      writes.push([key, value]);
+    }
+  }, 'settings-key', { theme: 'dark' }, () => {
+    throw new Error('failure callback should not run');
+  });
+  assert.equal(saved, true);
+  assert.deepEqual(writes, [['settings-key', '{"theme":"dark"}']]);
+
+  const js = readFileSync(join(root, 'app.js'), 'utf8');
+  assert.match(js, /return writeSettingsSnapshot\(localStorage, STORAGE_KEY, collectSettings\(\), announceStorageUnavailable\)/);
+  assert.match(js, /dom\.saveButton\.addEventListener\('click', \(\) => \{\s*if \(persistSettings\(\)\) \{\s*confirmSaveAction\('Saved'\);\s*announce\('Lab settings saved locally in this browser\.'\);\s*\}\s*\}\);/);
+});
+
 test('save and bookmark actions pair live announcements with visible button feedback', () => {
   const js = readFileSync(join(root, 'app.js'), 'utf8');
   const css = readFileSync(join(root, 'styles.css'), 'utf8');
@@ -746,7 +778,7 @@ test('warning and print accent colors meet AA contrast', () => {
   assert.ok(printAccentStrongRatio >= 4.5, `print accent strong contrast ${printAccentStrongRatio}`);
 });
 
-const runtimeFiles = ['index.html', 'styles.css', 'app.js', 'src/biophysics.js', 'src/neuroai.js', 'src/plot_a11y.js', 'src/action_feedback.js'];
+const runtimeFiles = ['index.html', 'styles.css', 'app.js', 'src/biophysics.js', 'src/neuroai.js', 'src/plot_a11y.js', 'src/action_feedback.js', 'src/settings_store.js'];
 
 test('runtime source files are ASCII clean', () => {
   for (const file of runtimeFiles) {

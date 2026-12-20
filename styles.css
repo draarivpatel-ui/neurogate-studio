@@ -223,6 +223,11 @@ p {
   background: var(--accent-soft);
 }
 
+.button[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
 .button:active:not(:disabled) {
   transform: translateY(0);
 }
@@ -314,6 +319,13 @@ p {
 
 .boundary strong {
   color: var(--warning);
+}
+
+.settings-notice {
+  flex-basis: 100%;
+  color: var(--warning);
+  font-size: 0.84rem;
+  font-weight: 700;
 }
 
 .bench-section {
@@ -886,6 +898,13 @@ code {
 .feature-fill {
   height: 100%;
   border-radius: inherit;
+}
+
+.feature-fill.snn {
+  background: var(--accent);
+}
+
+.feature-fill.ann {
   background: var(--ann);
 }
 
@@ -1105,6 +1124,7 @@ code {
     --bg: #ffffff;
     --surface: #ffffff;
     --surface-2: #f2f2f2;
+    --surface-3: #dedbcf;
     --text: #111111;
     --muted: #444444;
     --line: #bbbbbb;
@@ -1112,8 +1132,13 @@ code {
     --accent: #005d56;
     --accent-strong: #005d56;
     --accent-contrast: #fffdf8;
+    --accent-soft: rgba(0, 125, 115, 0.12);
     --ann: #263f91;
+    --ann-soft: rgba(79, 103, 200, 0.13);
     --warning: #6f5200;
+    --warning-soft: rgba(138, 95, 0, 0.14);
+    --success: #23774b;
+    --danger: #b73535;
     --shadow: none;
   }
 
@@ -1121,10 +1146,12 @@ code {
     background: #ffffff;
   }
 
-  .app-header,
   .demo-button,
   .demo-bar,
   .control-panel,
+  .header-actions,
+  .primary-nav,
+  .inline-controls,
   .section-actions,
   .app-footer,
   .skip-link {
@@ -1135,21 +1162,208 @@ code {
     width: 100%;
   }
 
+  .app-header {
+    position: static;
+    border-bottom: 0;
+    background: none;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+
+  .header-inner {
+    padding-block: 0 10px;
+  }
+
+  /* At paper width every bench is a two-column sheet: the neuron plots stack beside their readout, the decoder
+     plots sit beside their results, and the widest panels take the full row. A page may break between cards but
+     never inside one. */
   .bench-section {
-    padding-block: 16px;
-    break-inside: avoid;
+    display: grid;
+    grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+    gap: 12px;
+    padding-block: 14px;
+    break-inside: auto;
+  }
+
+  .section-heading {
+    grid-column: 1 / -1;
+    margin-bottom: 0;
+    break-after: avoid;
   }
 
   .bio-layout,
-  .decoder-layout,
+  .plot-column,
   .bio-secondary-grid,
+  .decoder-layout,
+  .decoder-center,
+  .results-panel,
   .decoder-secondary-grid,
   .report-grid {
-    grid-template-columns: 1fr 1fr;
+    display: contents;
+  }
+
+  #biophysics article:has(#voltagePlot) {
+    order: 1;
+  }
+
+  .readout-panel {
+    grid-column: auto;
+    grid-row: span 2;
+    order: 2;
+  }
+
+  #biophysics article:has(#statePlot) {
+    order: 3;
+  }
+
+  #biophysics article:has(#stdpPlot) {
+    grid-column: 1 / -1;
+    order: 4;
+  }
+
+  #biophysics article:has(#fiPlot) {
+    grid-column: 1 / -1;
+    order: 5;
+  }
+
+  #decoder article:has(#waveformPlot) {
+    order: 1;
+  }
+
+  #liveComparison {
+    order: 2;
+  }
+
+  #decoder article:has(#inputRasterPlot) {
+    order: 3;
+  }
+
+  /* Until the models are trained the noise test holds one note, so it keeps the height of its own content
+     instead of stretching to the raster beside it. */
+  #noiseTest {
+    align-self: start;
+    order: 4;
+  }
+
+  #decoder article:has(#lossPlot) {
+    order: 5;
+  }
+
+  #lesionCurvePlot {
+    order: 6;
+  }
+
+  #decoder article:has(#snnConfusion) {
+    grid-column: 1 / -1;
+    order: 7;
+  }
+
+  #decoder article:has(#featureAttributionPlot) {
+    grid-column: 1 / -1;
+    order: 8;
   }
 
   .panel {
     border-color: #999999;
     box-shadow: none;
+    break-inside: avoid;
+  }
+
+  #liveComparison,
+  #noiseTest,
+  #lesionCurvePlot {
+    margin-top: 0;
+    border: 1px solid #999999;
+    border-radius: 14px;
+    padding: 12px 16px;
+    background: #ffffff;
+    break-inside: avoid;
+  }
+
+  h2,
+  h3,
+  h4 {
+    break-after: avoid;
+  }
+
+  table,
+  .svg-plot,
+  .raster-plot,
+  .measurement-list,
+  .equation-panel,
+  .confusion-wrap {
+    break-inside: avoid;
+  }
+
+  .bench-section .svg-plot,
+  .bench-section .raster-plot {
+    min-height: 0;
+  }
+
+  .split-plots,
+  .matrix-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .raster-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .feature-row {
+    grid-template-columns: minmax(240px, 280px) minmax(0, 1fr) max-content;
+    gap: 9px;
+  }
+
+  .feature-row span:first-child {
+    overflow: visible;
+    text-overflow: clip;
+    white-space: normal;
+  }
+
+  .feature-value {
+    white-space: nowrap;
+    text-align: right;
+  }
+
+  /* Plots are drawn with the colours of the theme on screen, so the pale strokes of the dark theme are
+     re-inked with the print colours. */
+  svg [stroke="#47d5c5"] {
+    stroke: var(--accent);
+  }
+
+  svg [fill="#47d5c5"] {
+    fill: var(--accent);
+  }
+
+  svg [stroke="#9db8ff"] {
+    stroke: var(--ann);
+  }
+
+  svg [fill="#9db8ff"] {
+    fill: var(--ann);
+  }
+
+  svg [stroke="#e8bc52"] {
+    stroke: var(--warning);
+  }
+
+  svg [fill="#e8bc52"] {
+    fill: var(--warning);
+  }
+
+  svg [stroke="#6ed79b"] {
+    stroke: var(--success);
+  }
+
+  svg [fill="#6ed79b"] {
+    fill: var(--success);
+  }
+
+  svg [stroke="#ef7676"] {
+    stroke: var(--danger);
+  }
+
+  svg [fill="#ef7676"] {
+    fill: var(--danger);
   }
 }

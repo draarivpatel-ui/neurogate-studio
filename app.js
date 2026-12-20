@@ -31,19 +31,33 @@ import {
 } from './src/neuroai.js';
 
 import { createActionConfirmation } from './src/action_feedback.js';
-import { writeSettingsSnapshot } from './src/settings_store.js';
+import {
+  DEFAULT_SETTINGS,
+  describeInvalidSettings,
+  describeUnreadableSettings,
+  isSettingsObject,
+  sanitizeSettings
+} from './src/settings_schema.js';
+import {
+  encodeStateHash,
+  isStaleStateHash,
+  readStateHash,
+  writeSettingsSnapshot
+} from './src/settings_store.js';
 
 import {
   normalizePlotSeries,
   summarizeBarChart,
   summarizeLinePlot,
-  summarizeRaster
+  summarizeRaster,
+  summarizeStdpPairing
 } from './src/plot_a11y.js';
 
 const $ = (id) => document.getElementById(id);
 const STORAGE_KEY = 'neurogate-studio-state-v1';
 const REPORT_VERSION = 2;
 const NOISE_SWEEP_SNR_DB = [30, 20, 10, 0, -5];
+const READY_MESSAGE = 'NeuroGate Studio ready. Synthetic biophysics and decoder benches loaded.';
 
 const dom = {
   themeToggle: $('themeToggle'),
@@ -52,6 +66,7 @@ const dom = {
   exportButton: $('exportButton'),
   printButton: $('printButton'),
   liveStatus: $('liveStatus'),
+  settingsNotice: $('settingsNotice'),
   runDemo: $('runDemo'),
   demoBar: $('demoBar'),
   demoText: $('demoText'),
@@ -136,31 +151,11 @@ const dom = {
 };
 
 const appState = {
-  neuronModel: 'hh',
-  hh: {
-    preset: 'healthy',
-    iExt: 10,
-    gNa: 120,
-    gK: 36,
-    gL: 0.3,
-    q10: 1
-  },
-  izh: {
-    regime: 'RS',
-    current: 10
-  },
-  stdp: {
-    deltaT: 10,
-    repetitions: 60
-  },
-  decoder: {
-    sampleClass: 0,
-    sampleIndex: 0,
-    snrDb: 30,
-    encoding: 'rate',
-    lesionFraction: 0,
-    lesionMode: 'random'
-  },
+  neuronModel: DEFAULT_SETTINGS.neuronModel,
+  hh: { ...DEFAULT_SETTINGS.hh },
+  izh: { ...DEFAULT_SETTINGS.izh },
+  stdp: { ...DEFAULT_SETTINGS.stdp },
+  decoder: { ...DEFAULT_SETTINGS.decoder },
   dataset: null,
   mlp: null,
   snn: null,
@@ -169,10 +164,11 @@ const appState = {
   lastHH: null,
   lastIzh: null,
   results: null,
-  theme: 'dark'
+  theme: DEFAULT_SETTINGS.theme
 };
 
 let announcementTimer = 0;
+let settingsNotice = '';
 
 function announce(message) {
   dom.liveStatus.textContent = '';
@@ -533,7 +529,7 @@ function updateControlReadouts() {
   dom.gLValue.textContent = `${Number(appState.hh.gL).toFixed(2)} mS/cm^2`;
   dom.q10Value.textContent = `${Number(appState.hh.q10).toFixed(2)} Q10`;
   dom.izhCurrentValue.textContent = `${Number(appState.izh.current).toFixed(1)} arbitrary units`;
-  dom.stdpValue.textContent = `Delta t = ${appState.stdp.deltaT} ms, ${appState.stdp.repetitions} pairings`;
+  dom.stdpValue.textContent = summarizeStdpPairing(appState.stdp.deltaT, appState.stdp.repetitions);
   dom.sampleIndexValue.textContent = String(appState.decoder.sampleIndex);
   dom.snrValue.textContent = `${appState.decoder.snrDb} dB SNR`;
   dom.lesionValue.textContent = `${Math.round(appState.decoder.lesionFraction * 100)}%`;
@@ -701,7 +697,6 @@ function renderSTDPBench() {
     ariaTitle: 'Synaptic weight evolution',
     height: 190
   });
-  dom.stdpValue.textContent = `Delta t = ${appState.stdp.deltaT} ms, Delta w = ${stdpDeltaW(appState.stdp.deltaT).toExponential(3)}`;
 }
 
 function ensureDataset() {
@@ -904,7 +899,7 @@ async function runGuidedDemo() {
     await pause(120); // lets any pending slider update finish before the settings are held
     held = { neuronModel: appState.neuronModel, hh: appState.hh };
     appState.neuronModel = 'hh';
-    appState.hh = { preset: 'healthy', iExt: 10, gNa: 120, gK: 36, gL: 0.3, q10: 1 };
+    appState.hh = { ...DEFAULT_SETTINGS.hh };
     syncControlsFromState();
     renderBiophysics();
     const healthySpikes = appState.lastHH.spikeCount;
@@ -1116,13 +1111,12 @@ function renderFeatureAttribution(snnRows, annRows) {
     const tracks = document.createElement('div');
     tracks.style.display = 'grid';
     tracks.style.gap = '3px';
-    for (const [rows, color] of [[snnRows, themeVar('--accent')], [annRows, themeVar('--ann')]]) {
+    for (const [rows, model] of [[snnRows, 'snn'], [annRows, 'ann']]) {
       const track = document.createElement('div');
       track.className = 'feature-track';
       const fill = document.createElement('div');
-      fill.className = 'feature-fill';
+      fill.className = `feature-fill ${model}`;
       fill.style.width = `${Math.max(1, (rows[index].importance / maxValue) * 100)}%`;
-      fill.style.background = color;
       track.appendChild(fill);
       tracks.appendChild(track);
     }
@@ -1219,7 +1213,27 @@ function announceStorageUnavailable() {
   announce('Local storage is unavailable in this browser.');
 }
 
-function persistSettings() {
+function showSettingsNotice(message) {
+  settingsNotice = message;
+  dom.settingsNotice.textContent = message;
+  dom.settingsNotice.hidden = false;
+}
+
+function hideSettingsNotice() {
+  dom.settingsNotice.hidden = true;
+}
+
+// A bookmark in the address bar is a snapshot. Retire it once a newer state has been saved locally.
+function releaseStateHash() {
+  if (!isStaleStateHash(location.hash, encodeStateHash(collectSettings()))) return;
+  try {
+    history.replaceState(null, '', `${location.pathname}${location.search}`);
+  } catch (error) {
+    // A page that cannot change its address keeps the bookmark. The local save still holds the newer state.
+  }
+}
+
+function writeSettingsLocally() {
   try {
     return writeSettingsSnapshot(localStorage, STORAGE_KEY, collectSettings(), announceStorageUnavailable);
   } catch (error) {
@@ -1228,14 +1242,13 @@ function persistSettings() {
   }
 }
 
-function applySettings(settings) {
-  if (!settings || typeof settings !== 'object') return;
-  if (settings.hh) Object.assign(appState.hh, settings.hh);
-  if (settings.izh) Object.assign(appState.izh, settings.izh);
-  if (settings.stdp) Object.assign(appState.stdp, settings.stdp);
-  if (settings.decoder) Object.assign(appState.decoder, settings.decoder);
-  if (settings.neuronModel) appState.neuronModel = settings.neuronModel;
-  if (settings.theme) appState.theme = settings.theme;
+function persistSettings() {
+  const saved = writeSettingsLocally();
+  if (saved) {
+    hideSettingsNotice();
+    releaseStateHash();
+  }
+  return saved;
 }
 
 function syncControlsFromState() {
@@ -1266,25 +1279,35 @@ function syncControlsFromState() {
   updateControlReadouts();
 }
 
+// The bookmark in the address bar wins over the local save. Either one is used only after every value has been
+// checked against what the controls accept, so a damaged state cannot blank the lab or mislabel a sample.
 function loadSettings() {
+  const bookmark = readStateHash(location.hash);
+  const source = bookmark === null ? 'saved lab state' : 'bookmark';
   try {
-    const hashMatch = location.hash.match(/state=([A-Za-z0-9+/=]+)/);
-    if (hashMatch) {
-      applySettings(JSON.parse(atob(hashMatch[1])));
+    const serialized = bookmark !== null ? atob(bookmark) : localStorage.getItem(STORAGE_KEY);
+    if (!serialized) return;
+    const stored = JSON.parse(serialized);
+    if (!isSettingsObject(stored)) {
+      showSettingsNotice(describeUnreadableSettings(source));
       return;
     }
-    const stored = localStorage.getItem(STORAGE_KEY);
-    if (stored) applySettings(JSON.parse(stored));
+    const { settings, invalidFields, movedFields } = sanitizeSettings(stored);
+    appState.neuronModel = settings.neuronModel;
+    appState.hh = settings.hh;
+    appState.izh = settings.izh;
+    appState.stdp = settings.stdp;
+    appState.decoder = settings.decoder;
+    appState.theme = settings.theme;
+    if (invalidFields.length) showSettingsNotice(describeInvalidSettings(source, invalidFields, movedFields));
   } catch (error) {
-    announce('Saved state could not be parsed, so defaults were restored.');
+    showSettingsNotice(describeUnreadableSettings(source));
   }
 }
 
 function updateThemeControl() {
   document.documentElement.dataset.theme = appState.theme;
-  const dark = appState.theme === 'dark';
-  dom.themeToggle.textContent = dark ? 'Light theme' : 'Dark theme';
-  dom.themeToggle.setAttribute('aria-pressed', String(dark));
+  dom.themeToggle.setAttribute('aria-pressed', String(appState.theme === 'dark'));
 }
 
 function exportReport() {
@@ -1343,7 +1366,7 @@ function exportReport() {
 
 async function bookmarkState() {
   persistSettings();
-  const encoded = btoa(JSON.stringify(collectSettings()));
+  const encoded = encodeStateHash(collectSettings());
   const url = `${location.href.split("#")[0]}#state=${encoded}`;
   history.replaceState(null, '', `#state=${encoded}`);
   confirmBookmarkAction('Bookmarked');
@@ -1356,9 +1379,9 @@ async function bookmarkState() {
 }
 
 function resetBiophysics() {
-  appState.hh = { preset: 'healthy', iExt: 10, gNa: 120, gK: 36, gL: 0.3, q10: 1 };
-  appState.izh = { regime: 'RS', current: 10 };
-  appState.stdp = { deltaT: 10, repetitions: 60 };
+  appState.hh = { ...DEFAULT_SETTINGS.hh };
+  appState.izh = { ...DEFAULT_SETTINGS.izh };
+  appState.stdp = { ...DEFAULT_SETTINGS.stdp };
   syncControlsFromState();
   renderBiophysics();
   renderReport();
@@ -1541,7 +1564,7 @@ function initialize() {
   renderEmptyState(dom.featureAttributionPlot, 'Train both models to compare feature attribution.');
   renderReport();
   ensureDataset();
-  announce('NeuroGate Studio ready. Synthetic biophysics and decoder benches loaded.');
+  announce(settingsNotice ? `${READY_MESSAGE} ${settingsNotice}` : READY_MESSAGE);
 }
 
 initialize();

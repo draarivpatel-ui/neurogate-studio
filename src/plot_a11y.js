@@ -1,3 +1,5 @@
+import { stdpDeltaW } from './biophysics.js';
+
 export function normalizePlotSeries(seriesInput = []) {
   if (!Array.isArray(seriesInput)) return [];
   return seriesInput.map((item) => {
@@ -112,4 +114,8 @@ export function summarizeRaster(matrix, options = {}) {
     return `${title}. ${emptyText}No spikes in ${rowCount} rows across ${colCount} time bins.`;
   }
   return `${title}. ${spikeTotal} spikes across ${activeRows} of ${rowCount} rows in ${colCount} time bins.`;
+}
+
+export function summarizeStdpPairing(deltaT, repetitions) {
+  return `Delta t = ${deltaT} ms, ${repetitions} pairings, Delta w = ${stdpDeltaW(deltaT).toExponential(3)}`;
 }

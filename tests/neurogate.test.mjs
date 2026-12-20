@@ -51,13 +51,28 @@ import {
   createActionConfirmation
 } from '../src/action_feedback.js';
 
-import { writeSettingsSnapshot } from '../src/settings_store.js';
+import {
+  DEFAULT_SETTINGS,
+  SETTINGS_SCHEMA,
+  describeInvalidSettings,
+  describeUnreadableSettings,
+  isSettingsObject,
+  sanitizeSettings
+} from '../src/settings_schema.js';
+
+import {
+  encodeStateHash,
+  isStaleStateHash,
+  readStateHash,
+  writeSettingsSnapshot
+} from '../src/settings_store.js';
 
 import {
   normalizePlotSeries,
   summarizeBarChart,
   summarizeLinePlot,
-  summarizeRaster
+  summarizeRaster,
+  summarizeStdpPairing
 } from '../src/plot_a11y.js';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
@@ -781,6 +796,308 @@ test('save and bookmark actions pair live announcements with visible button feed
   assert.match(css, /\.button\.action-confirmed,/);
   assert.match(css, /\.button\.action-confirmed:hover:not\(:disabled\)/);
   assert.match(html, /id="liveStatus" class="sr-only" aria-live="polite"/);
+});
+
+function schemaFields(schema = SETTINGS_SCHEMA, prefix = '') {
+  return Object.entries(schema).flatMap(([key, spec]) => {
+    const path = prefix ? `${prefix}.${key}` : key;
+    return spec.kind ? [{ path, spec }] : schemaFields(spec, path);
+  });
+}
+
+const customState = {
+  neuronModel: 'izh',
+  hh: { preset: 'tea', iExt: 12.5, gNa: 80, gK: 20.5, gL: 0.2, q10: 1.5 },
+  izh: { regime: 'CH', current: 3.5 },
+  stdp: { deltaT: -25, repetitions: 115 },
+  decoder: { sampleClass: 3, sampleIndex: 23, snrDb: -5, encoding: 'latency', lesionFraction: 0.55, lesionMode: 'top-active' },
+  theme: 'light'
+};
+
+test('default settings satisfy their own schema and keep the bookmark key order', () => {
+  const { settings, invalidFields } = sanitizeSettings(DEFAULT_SETTINGS);
+  assert.deepEqual(invalidFields, []);
+  assert.deepEqual(settings, DEFAULT_SETTINGS);
+  assert.deepEqual(Object.keys(settings), ['neuronModel', 'hh', 'izh', 'stdp', 'decoder', 'theme']);
+  assert.equal(DEFAULT_SETTINGS.hh.preset, 'healthy');
+  assert.equal(DEFAULT_SETTINGS.izh.regime, 'RS');
+  assert.equal(DEFAULT_SETTINGS.decoder.sampleClass, 0);
+});
+
+test('an unknown Izhikevich regime key falls back to the default regime instead of blanking the lab', () => {
+  const { settings, invalidFields } = sanitizeSettings({ neuronModel: 'izh', izh: { regime: 'ZZ' } });
+  assert.equal(settings.neuronModel, 'izh');
+  assert.equal(settings.izh.regime, 'RS');
+  assert.ok(IZHIKEVICH_REGIMES[settings.izh.regime]);
+  assert.deepEqual(invalidFields, ['izh.regime']);
+  assert.ok(simulateIzhikevich(settings.izh.regime, { duration: 20 }).spikeCount >= 0);
+});
+
+test('an out-of-range sample class falls back to the default class, so a sample keeps its true label', () => {
+  const { settings, invalidFields, movedFields } = sanitizeSettings(JSON.parse('{"decoder":{"sampleClass":9,"sampleIndex":44}}'));
+  assert.equal(settings.decoder.sampleClass, DEFAULT_SETTINGS.decoder.sampleClass);
+  assert.equal(settings.decoder.sampleIndex, 23);
+  assert.deepEqual(invalidFields, ['decoder.sampleClass', 'decoder.sampleIndex']);
+  assert.deepEqual(movedFields, ['decoder.sampleIndex']);
+  const sample = generateNoisySample(settings.decoder.sampleClass, settings.decoder.sampleIndex);
+  assert.equal(sample.classIndex, 0);
+  assert.equal(sample.label, 'Alpha Rest');
+  assert.equal(sample.label, SIGNAL_CLASSES[sample.classIndex].label);
+  for (const value of [-1, 4, 2.5, '2']) {
+    assert.equal(sanitizeSettings({ decoder: { sampleClass: value } }).settings.decoder.sampleClass, DEFAULT_SETTINGS.decoder.sampleClass, String(value));
+  }
+});
+
+test('unknown model, preset, encoding, lesion mode, and theme each fall back to their default', () => {
+  const { settings, invalidFields } = sanitizeSettings({
+    neuronModel: 'hh2',
+    hh: { preset: 'ttx-full' },
+    decoder: { encoding: 'ttfs', lesionMode: 'structured' },
+    theme: 'sepia'
+  });
+  assert.equal(settings.neuronModel, 'hh');
+  assert.equal(settings.hh.preset, 'healthy');
+  assert.ok(HH_PRESETS[settings.hh.preset]);
+  assert.equal(settings.decoder.encoding, 'rate');
+  assert.equal(settings.decoder.lesionMode, 'random');
+  assert.equal(settings.theme, 'dark');
+  assert.deepEqual(invalidFields, ['neuronModel', 'hh.preset', 'decoder.encoding', 'decoder.lesionMode', 'theme']);
+});
+
+test('slider values outside their range are clamped and off-step values move to the nearest step', () => {
+  const { settings, invalidFields, movedFields } = sanitizeSettings({
+    hh: { iExt: 500, gNa: 100.6, gK: 10.25, gL: 0, q10: 10 },
+    izh: { current: -5 },
+    stdp: { deltaT: -60.4, repetitions: 63 },
+    decoder: { snrDb: -99, lesionFraction: 0.33 }
+  });
+  assert.deepEqual(settings.hh, { preset: 'healthy', iExt: 30, gNa: 101, gK: 10.5, gL: 0.1, q10: 3 });
+  assert.equal(settings.izh.current, 0);
+  assert.deepEqual(settings.stdp, { deltaT: -60, repetitions: 65 });
+  assert.equal(settings.decoder.snrDb, -5);
+  assert.equal(settings.decoder.lesionFraction, 0.35);
+  assert.equal(String(settings.decoder.lesionFraction), '0.35');
+  assert.deepEqual(invalidFields, [
+    'hh.iExt', 'hh.gNa', 'hh.gK', 'hh.gL', 'hh.q10',
+    'izh.current', 'stdp.deltaT', 'stdp.repetitions', 'decoder.snrDb', 'decoder.lesionFraction'
+  ]);
+  assert.deepEqual(movedFields, invalidFields, 'every one of these numbers was moved onto its slider');
+  assert.equal(sanitizeSettings({ decoder: { lesionFraction: 0.32 } }).settings.decoder.lesionFraction, 0.3);
+  assert.equal(sanitizeSettings({ stdp: { repetitions: 61 } }).settings.stdp.repetitions, 60);
+});
+
+test('slider values that are not finite numbers reset to their defaults', () => {
+  const { settings, invalidFields } = sanitizeSettings(JSON.parse('{"hh":{"gNa":"80","gK":null,"q10":1e999,"iExt":-1e999}}'));
+  assert.deepEqual(settings.hh, DEFAULT_SETTINGS.hh);
+  assert.deepEqual(invalidFields, ['hh.iExt', 'hh.gNa', 'hh.gK', 'hh.q10'], 'fields are reported in schema order');
+  assert.equal(sanitizeSettings({ decoder: { sampleClass: true } }).settings.decoder.sampleClass, 0);
+  assert.equal(sanitizeSettings({ decoder: { sampleClass: NaN } }).settings.decoder.sampleClass, 0);
+});
+
+test('absent settings take their defaults without being reported, but a malformed group is reported', () => {
+  const partial = sanitizeSettings({ neuronModel: 'izh' });
+  assert.deepEqual(partial.invalidFields, []);
+  assert.equal(partial.settings.neuronModel, 'izh');
+  assert.deepEqual(partial.settings.hh, DEFAULT_SETTINGS.hh);
+  assert.deepEqual(sanitizeSettings({ hh: null }).invalidFields, ['hh']);
+  assert.deepEqual(sanitizeSettings({ hh: 'healthy', decoder: [] }).invalidFields, ['hh', 'decoder']);
+});
+
+test('input that is not a settings object yields the defaults and never throws', () => {
+  for (const input of [null, undefined, 'settings', 42, true, [], [{ neuronModel: 'izh' }]]) {
+    assert.equal(isSettingsObject(input), false);
+    assert.deepEqual(sanitizeSettings(input), { settings: DEFAULT_SETTINGS, invalidFields: [], movedFields: [] });
+  }
+  assert.equal(isSettingsObject({}), true);
+  assert.equal(isSettingsObject(Object.create(null)), true);
+});
+
+test('unknown keys are dropped and cannot change object prototypes', () => {
+  const crafted = JSON.parse('{"__proto__":{"polluted":true},"hh":{"__proto__":{"polluted":true},"iExt":5,"naFactor":0},"extra":1}');
+  const { settings, invalidFields } = sanitizeSettings(crafted);
+  assert.deepEqual(invalidFields, []);
+  assert.equal(settings.extra, undefined);
+  assert.deepEqual(Object.keys(settings.hh), Object.keys(DEFAULT_SETTINGS.hh));
+  assert.equal(Object.getPrototypeOf(settings.hh), Object.prototype);
+  assert.equal(Object.getPrototypeOf(settings), Object.prototype);
+  assert.equal({}.polluted, undefined);
+});
+
+test('a valid custom state round-trips exactly and re-encodes to the same bookmark', () => {
+  const { settings, invalidFields } = sanitizeSettings(JSON.parse(JSON.stringify(customState)));
+  assert.deepEqual(invalidFields, []);
+  assert.deepEqual(settings, customState);
+  assert.equal(encodeStateHash(settings), encodeStateHash(customState));
+});
+
+test('every sanitized field is a value its control accepts, whatever it was given', () => {
+  let seed = 20261227;
+  const next = (limit) => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return seed % limit;
+  };
+  const nasty = [undefined, null, true, false, '', 'ZZ', 'RS', 'rate', 0, -0, -1, 0.5, 7, 99, 1e308, -1e308, NaN, Infinity, [], {}, { label: 'x' }, '<img>'];
+  for (let round = 0; round < 300; round += 1) {
+    const input = {};
+    for (const { path, spec } of schemaFields()) {
+      const [group, key] = path.split('.');
+      if (group) {
+        input[group] = input[group] || {};
+        input[group][key] = nasty[next(nasty.length)];
+      } else {
+        input[key] = nasty[next(nasty.length)];
+      }
+    }
+    const { settings } = sanitizeSettings(input);
+    for (const { path, spec } of schemaFields()) {
+      const value = path.includes('.') ? settings[path.split('.')[0]][path.split('.')[1]] : settings[path];
+      if (spec.kind === 'choice') {
+        assert.ok(spec.allowed.includes(value), `${path} accepted ${String(value)} in round ${round}`);
+      } else {
+        assert.ok(Number.isFinite(value), `${path} is not finite in round ${round}`);
+        assert.ok(value >= spec.min && value <= spec.max, `${path} left its range in round ${round}`);
+        const steps = (value - spec.min) / spec.step;
+        assert.ok(Math.abs(steps - Math.round(steps)) < 1e-9, `${path} is off its step in round ${round}`);
+      }
+    }
+  }
+});
+
+test('settings notices name the source and say whether each invalid setting was reset or moved', () => {
+  assert.equal(describeInvalidSettings('bookmark', ['izh.regime']), 'The bookmark held 1 invalid setting, which was reset to its default.');
+  assert.equal(
+    describeInvalidSettings('bookmark', ['izh.regime', 'hh.preset']),
+    'The bookmark held 2 invalid settings, which were reset to their defaults.'
+  );
+  assert.equal(
+    describeInvalidSettings('saved lab state', ['hh.iExt'], ['hh.iExt']),
+    'The saved lab state held 1 invalid setting, which was moved to the nearest allowed value.'
+  );
+  assert.equal(
+    describeInvalidSettings('saved lab state', ['hh.iExt', 'stdp.repetitions'], ['hh.iExt', 'stdp.repetitions']),
+    'The saved lab state held 2 invalid settings, which were moved to the nearest allowed values.'
+  );
+  assert.equal(
+    describeInvalidSettings('bookmark', ['izh.regime', 'decoder.sampleIndex'], ['decoder.sampleIndex']),
+    'The bookmark held 2 invalid settings: 1 was reset to its default and 1 was moved to the nearest allowed value.'
+  );
+  assert.equal(
+    describeInvalidSettings('bookmark', ['izh.regime', 'theme', 'decoder.sampleIndex', 'hh.iExt'], ['decoder.sampleIndex', 'hh.iExt']),
+    'The bookmark held 4 invalid settings: 2 were reset to their defaults and 2 were moved to the nearest allowed values.'
+  );
+  assert.equal(describeUnreadableSettings('bookmark'), 'The bookmark could not be read, so the default settings were restored.');
+  assert.equal(describeUnreadableSettings('saved lab state'), 'The saved lab state could not be read, so the default settings were restored.');
+});
+
+test('state hash helpers read a bookmark, ignore section anchors, and flag only a stale bookmark', () => {
+  assert.equal(readStateHash('#state=ab+c/d='), 'ab+c/d=');
+  assert.equal(readStateHash('#decoder'), null);
+  assert.equal(readStateHash(''), null);
+  assert.equal(readStateHash(undefined), null);
+  assert.equal(isStaleStateHash('#state=AAAA', 'AAAA'), false);
+  assert.equal(isStaleStateHash('#state=AAAA', 'BBBB'), true);
+  assert.equal(isStaleStateHash('#decoder', 'BBBB'), false);
+  assert.equal(isStaleStateHash('', 'BBBB'), false);
+  assert.equal(atob(encodeStateHash(customState)), JSON.stringify(customState));
+});
+
+test('page controls declare the same ranges, choices, and defaults as the settings schema', () => {
+  const html = readFileSync(join(root, 'index.html'), 'utf8');
+  const attributes = (id) => {
+    const tag = html.match(new RegExp(`<[a-z]+ id="${id}"([^>]*)>`));
+    assert.ok(tag, `${id} is missing from index.html`);
+    return Object.fromEntries([...tag[1].matchAll(/([a-z-]+)="([^"]*)"/g)].map(([, name, value]) => [name, value]));
+  };
+  const optionValues = (id) => {
+    const select = html.match(new RegExp(`<select id="${id}">([\\s\\S]*?)</select>`));
+    assert.ok(select, `${id} is missing from index.html`);
+    return [...select[1].matchAll(/<option value="([^"]*)"/g)].map((match) => match[1]);
+  };
+  const radioValues = (name) => [...html.matchAll(new RegExp(`<input type="radio" name="${name}" value="([^"]*)"`, 'g'))].map((match) => match[1]);
+  const checkedRadio = (name) => [...html.matchAll(new RegExp(`<input type="radio" name="${name}" value="([^"]*)" checked`, 'g'))].map((match) => match[1]);
+
+  const rangeControls = {
+    iExt: 'hh.iExt', gNa: 'hh.gNa', gK: 'hh.gK', gL: 'hh.gL', q10: 'hh.q10',
+    izhCurrent: 'izh.current', stdpDt: 'stdp.deltaT', stdpReps: 'stdp.repetitions',
+    sampleIndex: 'decoder.sampleIndex', snrControl: 'decoder.snrDb', lesionFraction: 'decoder.lesionFraction'
+  };
+  for (const [id, path] of Object.entries(rangeControls)) {
+    const [group, key] = path.split('.');
+    const spec = SETTINGS_SCHEMA[group][key];
+    const attrs = attributes(id);
+    assert.equal(attrs.type, 'range', id);
+    assert.equal(attrs.min, String(spec.min), `${id} min`);
+    assert.equal(attrs.max, String(spec.max), `${id} max`);
+    assert.equal(attrs.step, String(spec.step), `${id} step`);
+    assert.equal(attrs.value, String(spec.fallback), `${id} default`);
+  }
+
+  const classSpec = SETTINGS_SCHEMA.decoder.sampleClass;
+  assert.deepEqual(optionValues('classSelect'), classSpec.allowed.map(String));
+  assert.equal(optionValues('hhPreset')[0], SETTINGS_SCHEMA.hh.preset.fallback);
+  assert.deepEqual(optionValues('hhPreset'), [...SETTINGS_SCHEMA.hh.preset.allowed]);
+  assert.deepEqual(optionValues('izhRegime'), [...SETTINGS_SCHEMA.izh.regime.allowed]);
+  assert.deepEqual(optionValues('encodingSelect'), [...SETTINGS_SCHEMA.decoder.encoding.allowed]);
+  assert.deepEqual(radioValues('neuronModel'), [...SETTINGS_SCHEMA.neuronModel.allowed]);
+  assert.deepEqual(checkedRadio('neuronModel'), [SETTINGS_SCHEMA.neuronModel.fallback]);
+  assert.deepEqual(radioValues('lesionMode'), [...SETTINGS_SCHEMA.decoder.lesionMode.allowed]);
+  assert.deepEqual(checkedRadio('lesionMode'), [SETTINGS_SCHEMA.decoder.lesionMode.fallback]);
+  assert.match(html, new RegExp(`<html lang="en" data-theme="${DEFAULT_SETTINGS.theme}">`));
+});
+
+test('STDP readout names the pairing offset, the pairing count, and the weight change together', () => {
+  assert.equal(summarizeStdpPairing(10, 60), 'Delta t = 10 ms, 60 pairings, Delta w = 6.065e-3');
+  assert.equal(summarizeStdpPairing(40, 120), 'Delta t = 40 ms, 120 pairings, Delta w = 1.353e-3');
+  assert.equal(summarizeStdpPairing(-40, 120), 'Delta t = -40 ms, 120 pairings, Delta w = -1.421e-3');
+  const js = readFileSync(join(root, 'app.js'), 'utf8');
+  assert.equal((js.match(/stdpValue\.textContent =/g) || []).length, 1, 'the STDP readout has exactly one writer');
+});
+
+test('the theme button keeps one label and reports the active theme as its pressed state', () => {
+  const html = readFileSync(join(root, 'index.html'), 'utf8');
+  const js = readFileSync(join(root, 'app.js'), 'utf8');
+  assert.match(html, /<button type="button" id="themeToggle" class="button secondary" aria-pressed="true">Dark theme<\/button>/);
+  assert.equal(/themeToggle\.textContent/.test(js), false, 'the theme button label must not change with the state');
+  assert.match(js, /dom\.themeToggle\.setAttribute\('aria-pressed', String\(appState\.theme === 'dark'\)\)/);
+});
+
+test('print rules keep a bench breakable, pair plots with readouts, and hold tables whole', () => {
+  const css = readFileSync(join(root, 'styles.css'), 'utf8');
+  const opening = '@media print {';
+  const start = css.indexOf(opening);
+  assert.ok(start !== -1, 'styles.css has no print block');
+  const inner = css.slice(start + opening.length, css.lastIndexOf('}')).replace(/\/\*[\s\S]*?\*\//g, '');
+  const rules = [...inner.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(([, selector, body]) => ({
+    selectors: selector.split(',').map((item) => item.trim()).filter(Boolean),
+    declarations: Object.fromEntries(body.split(';').map((line) => line.trim()).filter(Boolean).map((line) => {
+      const colon = line.indexOf(':');
+      return [line.slice(0, colon).trim(), line.slice(colon + 1).trim().replace(' !important', '')];
+    }))
+  }));
+  const declarationsFor = (selector) => Object.assign({}, ...rules.filter((rule) => rule.selectors.includes(selector)).map((rule) => rule.declarations));
+  const selectorsWhere = (name, value) => rules.filter((rule) => rule.declarations[name] === value).flatMap((rule) => rule.selectors);
+
+  assert.equal(declarationsFor('.bench-section').display, 'grid');
+  assert.equal(declarationsFor('.bench-section')['break-inside'], 'auto', 'a bench that cannot break moves whole to page 2 and leaves page 1 blank');
+  assert.equal(declarationsFor('.readout-panel')['grid-column'], 'auto', 'a readout that spans the row leaves the second print column empty');
+  assert.equal(declarationsFor('.readout-panel')['grid-row'], 'span 2', 'the readout stands beside both neuron plots');
+  for (const selector of ['#biophysics article:has(#stdpPlot)', '#biophysics article:has(#fiPlot)', '#decoder article:has(#snnConfusion)']) {
+    assert.equal(declarationsFor(selector)['grid-column'], '1 / -1', `${selector} takes the full row`);
+  }
+  assert.ok(selectorsWhere('break-inside', 'avoid').includes('table'), 'a confusion table must not split across pages');
+  assert.ok(selectorsWhere('break-inside', 'avoid').includes('.panel'), 'a card must not split across pages');
+  const hidden = selectorsWhere('display', 'none');
+  assert.equal(hidden.includes('.app-header'), false, 'the title prints as the heading of the summary');
+  for (const selector of ['.control-panel', '.inline-controls', '.section-actions']) {
+    assert.ok(hidden.includes(selector), `${selector} is a screen control`);
+  }
+  const orders = (prefixes) => rules
+    .filter((rule) => rule.selectors.some((selector) => prefixes.some((prefix) => selector.startsWith(prefix))))
+    .map((rule) => Number(rule.declarations.order))
+    .filter(Number.isInteger)
+    .sort((first, second) => first - second);
+  assert.deepEqual(orders(['#biophysics article', '.readout-panel']), [1, 2, 3, 4, 5], 'each biophysics card has its own place');
+  assert.deepEqual(orders(['#decoder article', '#liveComparison', '#noiseTest', '#lesionCurvePlot']), [1, 2, 3, 4, 5, 6, 7, 8], 'each decoder card has its own place');
 });
 
 test('warning and print accent colors meet AA contrast', () => {

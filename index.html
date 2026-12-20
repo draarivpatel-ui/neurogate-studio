@@ -17,7 +17,7 @@
       <div class="title-row">
         <h1>NeuroGate Studio</h1>
         <div class="header-actions" role="group" aria-label="Application actions">
-          <button type="button" id="themeToggle" class="button secondary" aria-pressed="true">Light theme</button>
+          <button type="button" id="themeToggle" class="button secondary" aria-pressed="true">Dark theme</button>
           <button type="button" id="saveButton" class="button secondary">Save lab</button>
           <button type="button" id="bookmarkButton" class="button secondary" aria-label="Bookmark laboratory state in the URL">Bookmark</button>
           <button type="button" id="exportButton" class="button secondary">Export JSON</button>
@@ -39,6 +39,7 @@
         <strong>Educational and non-medical boundary.</strong>
         All data are synthetic teaching signals. This is not a medical device.
       </div>
+      <p id="settingsNotice" class="settings-notice" hidden></p>
     </div>
 
     <section id="biophysics" class="shell bench-section" aria-labelledby="bioTitle">
@@ -279,23 +280,25 @@
         </div>
 
         <aside class="panel results-panel" aria-label="Model comparison results">
-          <h3>Live comparison</h3>
-          <div class="accuracy-table-wrap">
-            <table class="metric-table">
-              <caption>Held-out test accuracy</caption>
-              <thead><tr><th scope="col">Model</th><th scope="col">Clean</th><th scope="col">Current lesion</th></tr></thead>
-              <tbody>
-                <tr><th scope="row">LIF-SNN</th><td id="snnAccuracy">not trained</td><td id="snnLesionAccuracy">not trained</td></tr>
-                <tr><th scope="row">MLP-ANN</th><td id="annAccuracy">not trained</td><td id="annLesionAccuracy">not trained</td></tr>
-              </tbody>
-            </table>
+          <div id="liveComparison">
+            <h3>Live comparison</h3>
+            <div class="accuracy-table-wrap">
+              <table class="metric-table">
+                <caption>Held-out test accuracy</caption>
+                <thead><tr><th scope="col">Model</th><th scope="col">Clean</th><th scope="col">Current lesion</th></tr></thead>
+                <tbody>
+                  <tr><th scope="row">LIF-SNN</th><td id="snnAccuracy">not trained</td><td id="snnLesionAccuracy">not trained</td></tr>
+                  <tr><th scope="row">MLP-ANN</th><td id="annAccuracy">not trained</td><td id="annLesionAccuracy">not trained</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <dl class="measurement-list compact-list">
+              <div><dt>SNN synaptic operations</dt><dd id="snnOps">0</dd></div>
+              <div><dt>ANN dense MACs</dt><dd id="annOps">0</dd></div>
+              <div><dt>Estimated energy</dt><dd id="energyRatio">not trained</dd></div>
+            </dl>
+            <p id="energyFormula" class="formula-note">ANN pJ = MACs x 3.7. SNN pJ = SOPs x 0.9.</p>
           </div>
-          <dl class="measurement-list compact-list">
-            <div><dt>SNN synaptic operations</dt><dd id="snnOps">0</dd></div>
-            <div><dt>ANN dense MACs</dt><dd id="annOps">0</dd></div>
-            <div><dt>Estimated energy</dt><dd id="energyRatio">not trained</dd></div>
-          </dl>
-          <p id="energyFormula" class="formula-note">ANN pJ = MACs x 3.7. SNN pJ = SOPs x 0.9.</p>
           <section id="noiseTest" class="result-block" aria-labelledby="noiseTestTitle">
             <h3 id="noiseTestTitle">Noise test</h3>
             <div id="noiseSweepPlot" class="svg-plot mini"></div>

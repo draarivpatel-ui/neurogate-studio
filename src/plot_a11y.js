@@ -69,7 +69,7 @@ export function summarizeBarChart(rowsInput, options = {}) {
   const title = options.ariaTitle || options.title || 'Bar chart';
   if (!rows.length) return `${title}. ${options.emptyText || 'No data yet'}`;
   const unit = options.valueUnit ? ` ${options.valueUnit}` : '';
-  const labelFor = (row, index) => row.label || `bar ${index + 1}`;
+  const labelFor = (row, index) => row.ariaLabel || row.label || `bar ${index + 1}`;
   let highest = rows[0];
   let lowest = rows[0];
   let highestIndex = 0;

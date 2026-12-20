@@ -610,10 +610,10 @@ test('line plot accessibility summaries include series names and dynamic ranges'
 test('bar and raster accessibility summaries expose dynamic scientific values', () => {
   assert.equal(
     summarizeBarChart([
-      { label: 'RS', value: 12 },
-      { label: 'FS', value: 31 }
+      { label: 'RS', ariaLabel: 'Regular Spiking (RS)', value: 12 },
+      { label: 'FS', ariaLabel: 'Fast Spiking (FS)', value: 31 }
     ], { ariaTitle: 'Izhikevich firing-rate regime comparison', valueUnit: 'Hz' }),
-    'Izhikevich firing-rate regime comparison. 2 bars. Highest is FS at 31 Hz. Lowest is RS at 12 Hz.'
+    'Izhikevich firing-rate regime comparison. 2 bars. Highest is Fast Spiking (FS) at 31 Hz. Lowest is Regular Spiking (RS) at 12 Hz.'
   );
   assert.equal(
     summarizeRaster([
@@ -660,9 +660,11 @@ test('firing rate plot accessibility names use full regime labels', () => {
   assert.equal(js.includes('${appState.izh.regime} firing rate'), false, 'raw regime key should not leak into accessible plot names');
   assert.match(js, /IZHIKEVICH_REGIMES\[appState\.izh\.regime\]\.label\} firing rate curve/);
   assert.match(js, /IZHIKEVICH_REGIMES\[appState\.izh\.regime\]\.label\} firing rate`,/);
+  assert.match(js, /label: key,\s*ariaLabel: `\$\{IZHIKEVICH_REGIMES\[key\]\.label\} \(\$\{key\}\)`,/);
+  assert.match(js, /label\.textContent = row\.label/);
 });
 
-test('visible action confirmation flashes and restores on a deterministic timer', () => {
+function createActionConfirmationHarness() {
   const classes = new Set();
   const button = {
     textContent: 'Save lab',
@@ -686,6 +688,11 @@ test('visible action confirmation flashes and restores on a deterministic timer'
       timers.delete(timer);
     }
   });
+  return { button, timers, cleared, confirmAction };
+}
+
+test('visible action confirmation flashes and restores on a deterministic timer', () => {
+  const { button, timers, cleared, confirmAction } = createActionConfirmationHarness();
 
   confirmAction('Saved');
   assert.equal(button.textContent, 'Saved');
@@ -698,6 +705,33 @@ test('visible action confirmation flashes and restores on a deterministic timer'
   assert.equal(timers.size, 1);
   const [activeTimer] = timers.values();
   activeTimer.callback();
+  assert.equal(button.textContent, 'Save lab');
+  assert.equal(button.classList.contains('action-confirmed'), false);
+});
+
+test('successful save followed by an immediate failure resets visible confirmation', () => {
+  const { button, timers, cleared, confirmAction } = createActionConfirmationHarness();
+  assert.equal(typeof confirmAction.reset, 'function');
+
+  confirmAction('Saved');
+  assert.equal(button.textContent, 'Saved');
+  assert.equal(button.classList.contains('action-confirmed'), true);
+  const [activeTimer] = timers.keys();
+
+  const saved = writeSettingsSnapshot({
+    setItem() {
+      throw new Error('QuotaExceeded');
+    }
+  }, 'settings-key', { theme: 'dark' });
+  if (saved) {
+    confirmAction('Saved');
+  } else {
+    confirmAction.reset();
+  }
+
+  assert.equal(saved, false);
+  assert.deepEqual(cleared, [activeTimer]);
+  assert.equal(timers.size, 0);
   assert.equal(button.textContent, 'Save lab');
   assert.equal(button.classList.contains('action-confirmed'), false);
 });
@@ -729,7 +763,7 @@ test('failed localStorage.setItem returns false and suppresses save success feed
 
   const js = readFileSync(join(root, 'app.js'), 'utf8');
   assert.match(js, /return writeSettingsSnapshot\(localStorage, STORAGE_KEY, collectSettings\(\), announceStorageUnavailable\)/);
-  assert.match(js, /dom\.saveButton\.addEventListener\('click', \(\) => \{\s*if \(persistSettings\(\)\) \{\s*confirmSaveAction\('Saved'\);\s*announce\('Lab settings saved locally in this browser\.'\);\s*\}\s*\}\);/);
+  assert.match(js, /dom\.saveButton\.addEventListener\('click', \(\) => \{\s*if \(persistSettings\(\)\) \{\s*confirmSaveAction\('Saved'\);\s*announce\('Lab settings saved locally in this browser\.'\);\s*\} else \{\s*confirmSaveAction\.reset\(\);\s*\}\s*\}\);/);
 });
 
 test('save and bookmark actions pair live announcements with visible button feedback', () => {

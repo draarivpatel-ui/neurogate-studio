@@ -659,6 +659,7 @@ function renderRegimeComparison() {
   const regimes = compareIzhikevichRegimes({ duration: 350, dt: 0.05, current: appState.izh.current });
   const rows = Object.entries(regimes).map(([key, sim]) => ({
     label: key,
+    ariaLabel: `${IZHIKEVICH_REGIMES[key].label} (${key})`,
     value: sim.spikeRateHz,
     display: `${sim.spikeRateHz.toFixed(0)}`,
     color: key === appState.izh.regime ? themeVar('--warning') : themeVar('--accent')
@@ -1414,6 +1415,8 @@ function wireEvents() {
     if (persistSettings()) {
       confirmSaveAction('Saved');
       announce('Lab settings saved locally in this browser.');
+    } else {
+      confirmSaveAction.reset();
     }
   });
   dom.bookmarkButton.addEventListener('click', bookmarkState);

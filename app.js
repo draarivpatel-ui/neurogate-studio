@@ -171,14 +171,14 @@ const appState = {
   theme: 'dark'
 };
 
-let announcementFrame = 0;
+let announcementTimer = 0;
 
 function announce(message) {
   dom.liveStatus.textContent = '';
-  cancelAnimationFrame(announcementFrame);
-  announcementFrame = requestAnimationFrame(() => {
+  clearTimeout(announcementTimer);
+  announcementTimer = setTimeout(() => {
     dom.liveStatus.textContent = message;
-  });
+  }, 75);
 }
 
 const confirmSaveAction = createActionConfirmation(dom.saveButton);
@@ -206,9 +206,15 @@ function svgElement(name, attrs = {}) {
   return node;
 }
 
+let svgTitleSequence = 0;
+
 function appendSvgTitle(svg, label) {
   const titleNode = svgElement('title');
   titleNode.textContent = label;
+  svgTitleSequence += 1;
+  const titleId = `svg-plot-title-${svgTitleSequence}`;
+  titleNode.setAttribute('id', titleId);
+  svg.setAttribute('aria-labelledby', titleId);
   svg.appendChild(titleNode);
 }
 
@@ -257,7 +263,6 @@ function renderLinePlot(container, seriesInput, options = {}) {
   const svg = svgElement('svg', {
     viewBox: `0 0 ${width} ${height}`,
     role: 'img',
-    'aria-label': accessibilityLabel,
     focusable: 'false'
   });
   appendSvgTitle(svg, accessibilityLabel);
@@ -390,7 +395,6 @@ function renderBarChart(container, rows, options = {}) {
   const svg = svgElement('svg', {
     viewBox: `0 0 ${width} ${height}`,
     role: 'img',
-    'aria-label': accessibilityLabel,
     focusable: 'false'
   });
   appendSvgTitle(svg, accessibilityLabel);
@@ -455,7 +459,6 @@ function renderRaster(container, matrix, options = {}) {
   const svg = svgElement('svg', {
     viewBox: `0 0 ${width} ${height}`,
     role: 'img',
-    'aria-label': accessibilityLabel,
     focusable: 'false'
   });
   appendSvgTitle(svg, accessibilityLabel);
@@ -637,14 +640,14 @@ function renderIzhBench() {
     return { x: current, y: run.spikeRateHz };
   });
   renderLinePlot(dom.fiPlot, [{
-    name: `${appState.izh.regime} firing rate`,
+    name: `${IZHIKEVICH_REGIMES[appState.izh.regime].label} firing rate`,
     color: themeVar('--accent'),
     points: curve
   }], {
     xLabel: 'injected current',
     yLabel: 'rate (Hz)',
     includeZero: true,
-    ariaTitle: `${appState.izh.regime} firing rate curve`,
+    ariaTitle: `${IZHIKEVICH_REGIMES[appState.izh.regime].label} firing rate curve`,
     height: 205
   });
   dom.fiMeta.textContent = 'Izhikevich F-I curve';

@@ -642,12 +642,22 @@ test('scientific SVG renderers use dynamic image labels instead of presentation 
   assert.match(js, /options\.ariaLabel \|\| summarizeBarChart/);
   assert.match(js, /options\.ariaLabel \|\| summarizeRaster/);
   assert.equal((js.match(/appendSvgTitle\(svg, accessibilityLabel\)/g) || []).length, 3);
+  assert.equal(js.includes("'aria-label': accessibilityLabel"), false, 'plots should not duplicate the title text in a matching aria-label');
+  assert.match(js, /titleNode\.setAttribute\('id', titleId\)/);
+  assert.match(js, /svg\.setAttribute\('aria-labelledby', titleId\)/);
   for (const id of [
     'voltagePlot', 'statePlot', 'stdpPlot', 'stdpWeightPlot', 'fiPlot', 'regimePlot',
     'waveformPlot', 'inputRasterPlot', 'hiddenRasterPlot', 'lossPlot', 'noiseSweepPlot', 'lesionCurvePlot'
   ]) {
     assert.equal(new RegExp(`<div id="${id}"[^>]*role=`).test(html), false, `${id} should not nest a static image role around its SVG`);
   }
+});
+
+test('firing rate plot accessibility names use full regime labels', () => {
+  const js = readFileSync(join(root, 'app.js'), 'utf8');
+  assert.equal(js.includes('${appState.izh.regime} firing rate'), false, 'raw regime key should not leak into accessible plot names');
+  assert.match(js, /IZHIKEVICH_REGIMES\[appState\.izh\.regime\]\.label\} firing rate curve/);
+  assert.match(js, /IZHIKEVICH_REGIMES\[appState\.izh\.regime\]\.label\} firing rate`,/);
 });
 
 test('visible action confirmation flashes and restores on a deterministic timer', () => {
@@ -698,6 +708,10 @@ test('save and bookmark actions pair live announcements with visible button feed
   assert.match(js, /confirmBookmarkAction\('Bookmarked'\)/);
   assert.match(js, /dom\.liveStatus\.textContent = message/);
   assert.match(js, /dom\.liveStatus\.textContent = ''/);
+  const delayMatch = js.match(/dom\.liveStatus\.textContent = message;\s*\},\s*(\d+)\)/);
+  assert.ok(delayMatch, 'live-region re-announcement uses a millisecond timer');
+  assert.ok(Number(delayMatch[1]) >= 50 && Number(delayMatch[1]) <= 100, 're-announcement delay stays in the reliable 50 to 100 ms range');
+  assert.equal(/announcementFrame/.test(js), false, 'single-frame re-announcement is too fragile to keep');
   assert.match(css, /\.button\.action-confirmed,/);
   assert.match(css, /\.button\.action-confirmed:hover:not\(:disabled\)/);
   assert.match(html, /id="liveStatus" class="sr-only" aria-live="polite"/);

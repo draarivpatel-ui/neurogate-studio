@@ -124,7 +124,7 @@
               <h3 id="voltagePlotTitle">Membrane voltage</h3>
               <output id="voltageMeta" class="plot-meta">RK4, 0.010 ms step</output>
             </div>
-            <div id="voltagePlot" class="svg-plot tall" role="img" aria-label="Membrane voltage trace with spike markers"></div>
+            <div id="voltagePlot" class="svg-plot tall"></div>
           </article>
 
           <article class="panel plot-panel" aria-labelledby="statePlotTitle">
@@ -132,7 +132,7 @@
               <h3 id="statePlotTitle">Gating variables</h3>
               <output id="stateMeta" class="plot-meta">m, h, n</output>
             </div>
-            <div id="statePlot" class="svg-plot" role="img" aria-label="Neuron state variables over time"></div>
+            <div id="statePlot" class="svg-plot"></div>
           </article>
         </div>
 
@@ -168,8 +168,8 @@
             <input id="stdpReps" type="range" min="10" max="120" step="5" value="60">
           </div>
           <div class="split-plots">
-            <div id="stdpPlot" class="svg-plot small" role="img" aria-label="STDP weight change curve"></div>
-            <div id="stdpWeightPlot" class="svg-plot small" role="img" aria-label="Synaptic weight evolution across pairings"></div>
+            <div id="stdpPlot" class="svg-plot small"></div>
+            <div id="stdpWeightPlot" class="svg-plot small"></div>
           </div>
         </article>
 
@@ -179,8 +179,8 @@
             <output id="fiMeta" class="plot-meta">F-I curve</output>
           </div>
           <div class="split-plots">
-            <div id="fiPlot" class="svg-plot small" role="img" aria-label="Hodgkin-Huxley firing rate versus injected current"></div>
-            <div id="regimePlot" class="svg-plot small" role="img" aria-label="Izhikevich firing regime comparison"></div>
+            <div id="fiPlot" class="svg-plot small"></div>
+            <div id="regimePlot" class="svg-plot small"></div>
           </div>
         </article>
       </div>
@@ -255,7 +255,7 @@
               <h3 id="waveformTitle">Synthetic multichannel waveform</h3>
               <output id="waveformMeta" class="plot-meta">Alpha Rest, sample 0</output>
             </div>
-            <div id="waveformPlot" class="svg-plot" role="img" aria-label="Four channel synthetic neural waveform"></div>
+            <div id="waveformPlot" class="svg-plot"></div>
           </article>
 
           <article class="panel plot-panel" aria-labelledby="rasterTitle">
@@ -264,8 +264,8 @@
               <output id="rasterMeta" class="plot-meta">24 synthetic neurons</output>
             </div>
             <div class="raster-grid">
-              <div id="inputRasterPlot" class="raster-plot" role="img" aria-label="Synthetic input spike raster"></div>
-              <div id="hiddenRasterPlot" class="raster-plot" role="img" aria-label="SNN hidden spike raster under the current lesion"></div>
+              <div id="inputRasterPlot" class="raster-plot"></div>
+              <div id="hiddenRasterPlot" class="raster-plot"></div>
             </div>
           </article>
 
@@ -274,7 +274,7 @@
               <h3 id="lossTitle">Training loss</h3>
               <output id="trainingStatus" class="plot-meta">Not trained</output>
             </div>
-            <div id="lossPlot" class="svg-plot small-wide" role="img" aria-label="SNN and ANN training loss curves"></div>
+            <div id="lossPlot" class="svg-plot small-wide"></div>
           </article>
         </div>
 
@@ -298,10 +298,10 @@
           <p id="energyFormula" class="formula-note">ANN pJ = MACs x 3.7. SNN pJ = SOPs x 0.9.</p>
           <section id="noiseTest" class="result-block" aria-labelledby="noiseTestTitle">
             <h3 id="noiseTestTitle">Noise test</h3>
-            <div id="noiseSweepPlot" class="svg-plot mini" role="img" aria-label="Mean accuracy of both networks against signal-to-noise ratio"></div>
+            <div id="noiseSweepPlot" class="svg-plot mini"></div>
             <div id="noiseResult"></div>
           </section>
-          <div id="lesionCurvePlot" class="svg-plot mini" role="img" aria-label="Lesion accuracy curve"></div>
+          <div id="lesionCurvePlot" class="svg-plot mini"></div>
         </aside>
       </div>
 

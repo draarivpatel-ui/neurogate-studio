@@ -247,16 +247,16 @@
       "lesion-amber-print": {
         "role": "tertiary",
         "displayName": "Lesion Amber Print",
-        "canonical": "#9a6b00",
+        "canonical": "#8a5f00",
         "tonalRamp": [
-          "oklch(15.0% 0.076 78.3)",
-          "oklch(26.4% 0.097 78.3)",
-          "oklch(37.9% 0.112 78.3)",
-          "oklch(49.3% 0.117 78.3)",
-          "oklch(60.7% 0.113 78.3)",
-          "oklch(72.1% 0.099 78.3)",
-          "oklch(83.6% 0.078 78.3)",
-          "oklch(95.0% 0.053 78.3)"
+          "oklch(15.0% 0.070 77.9)",
+          "oklch(26.4% 0.089 77.9)",
+          "oklch(37.9% 0.103 77.9)",
+          "oklch(49.3% 0.108 77.9)",
+          "oklch(60.7% 0.104 77.9)",
+          "oklch(72.1% 0.092 77.9)",
+          "oklch(83.6% 0.072 77.9)",
+          "oklch(95.0% 0.049 77.9)"
         ]
       },
       "convergence-green": {

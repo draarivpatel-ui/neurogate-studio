@@ -46,6 +46,18 @@ import {
   trainSNN
 } from '../src/neuroai.js';
 
+import {
+  ACTION_CONFIRMATION_MS,
+  createActionConfirmation
+} from '../src/action_feedback.js';
+
+import {
+  normalizePlotSeries,
+  summarizeBarChart,
+  summarizeLinePlot,
+  summarizeRaster
+} from '../src/plot_a11y.js';
+
 const root = fileURLToPath(new URL('..', import.meta.url));
 const dataset = generateDataset({ samplesPerClass: 24 });
 const mlp = trainMLP(dataset.train, { epochs: 420 });
@@ -565,7 +577,162 @@ test('feature attribution changes when hidden neurons are lesioned', () => {
   assert.notDeepEqual(intact, lesioned);
 });
 
-const runtimeFiles = ['index.html', 'styles.css', 'app.js', 'src/biophysics.js', 'src/neuroai.js'];
+test('plot series normalization keeps value arrays compatible with point arrays', () => {
+  const series = normalizePlotSeries([{ name: 'example', values: [2, 4, 8] }]);
+  assert.deepEqual(series[0].points, [
+    { x: 0, y: 2 },
+    { x: 1, y: 4 },
+    { x: 2, y: 8 }
+  ]);
+});
+
+test('line plot accessibility summaries include series names and dynamic ranges', () => {
+  const label = summarizeLinePlot([
+    { name: 'LIF-SNN', points: [{ x: 0, y: 92.4 }, { x: 10, y: 84.4 }] },
+    { name: 'MLP-ANN', points: [{ x: 0, y: 98.1 }, { x: 10, y: 96.9 }] }
+  ], {
+    ariaTitle: 'Noise sweep accuracy',
+    xLabel: 'SNR (dB)',
+    yLabel: 'accuracy (%)'
+  });
+  assert.match(label, /^Noise sweep accuracy\./);
+  assert.match(label, /Series LIF-SNN, MLP-ANN/);
+  assert.match(label, /SNR \(dB\) runs from 0 to 10/);
+  assert.match(label, /accuracy \(%\) runs from 84\.4 to 98\.1/);
+  assert.equal(
+    summarizeLinePlot([], { ariaTitle: 'Noise sweep accuracy', emptyText: 'Train models for the noise sweep' }),
+    'Noise sweep accuracy. Train models for the noise sweep'
+  );
+});
+
+test('bar and raster accessibility summaries expose dynamic scientific values', () => {
+  assert.equal(
+    summarizeBarChart([
+      { label: 'RS', value: 12 },
+      { label: 'FS', value: 31 }
+    ], { ariaTitle: 'Izhikevich firing-rate regime comparison', valueUnit: 'Hz' }),
+    'Izhikevich firing-rate regime comparison. 2 bars. Highest is FS at 31 Hz. Lowest is RS at 12 Hz.'
+  );
+  assert.equal(
+    summarizeRaster([
+      [1, 0, 1],
+      [0, 0, 0],
+      [1, 1, 0]
+    ], { title: 'Synthetic input spike train' }),
+    'Synthetic input spike train. 4 spikes across 2 of 3 rows in 3 time bins.'
+  );
+  assert.equal(
+    summarizeRaster([[0, 0], [0, 0]], { title: 'LIF hidden raster' }),
+    'LIF hidden raster. No spikes in 2 rows across 2 time bins.'
+  );
+  assert.equal(
+    summarizeRaster([[0, 0], [0, 0]], {
+      title: 'LIF hidden raster waits for training',
+      emptyText: 'Train both models to activate the hidden raster'
+    }),
+    'LIF hidden raster waits for training. Train both models to activate the hidden raster. No spikes in 2 rows across 2 time bins.'
+  );
+});
+
+test('scientific SVG renderers use dynamic image labels instead of presentation semantics', () => {
+  const js = readFileSync(join(root, 'app.js'), 'utf8');
+  const html = readFileSync(join(root, 'index.html'), 'utf8');
+  assert.equal(js.includes("role: 'presentation'"), false);
+  assert.match(js, /options\.ariaLabel \|\| summarizeLinePlot/);
+  assert.match(js, /options\.ariaLabel \|\| summarizeBarChart/);
+  assert.match(js, /options\.ariaLabel \|\| summarizeRaster/);
+  assert.equal((js.match(/appendSvgTitle\(svg, accessibilityLabel\)/g) || []).length, 3);
+  for (const id of [
+    'voltagePlot', 'statePlot', 'stdpPlot', 'stdpWeightPlot', 'fiPlot', 'regimePlot',
+    'waveformPlot', 'inputRasterPlot', 'hiddenRasterPlot', 'lossPlot', 'noiseSweepPlot', 'lesionCurvePlot'
+  ]) {
+    assert.equal(new RegExp(`<div id="${id}"[^>]*role=`).test(html), false, `${id} should not nest a static image role around its SVG`);
+  }
+});
+
+test('visible action confirmation flashes and restores on a deterministic timer', () => {
+  const classes = new Set();
+  const button = {
+    textContent: 'Save lab',
+    classList: {
+      add: (name) => classes.add(name),
+      remove: (name) => classes.delete(name),
+      contains: (name) => classes.has(name)
+    }
+  };
+  const timers = new Map();
+  const cleared = [];
+  let nextTimer = 0;
+  const confirmAction = createActionConfirmation(button, {
+    setTimer: (callback, ms) => {
+      nextTimer += 1;
+      timers.set(nextTimer, { callback, ms });
+      return nextTimer;
+    },
+    clearTimer: (timer) => {
+      cleared.push(timer);
+      timers.delete(timer);
+    }
+  });
+
+  confirmAction('Saved');
+  assert.equal(button.textContent, 'Saved');
+  assert.equal(button.classList.contains('action-confirmed'), true);
+  assert.deepEqual([...timers.values()].map((row) => row.ms), [ACTION_CONFIRMATION_MS]);
+  const [firstTimer] = timers.keys();
+
+  confirmAction('Saved');
+  assert.deepEqual(cleared, [firstTimer]);
+  assert.equal(timers.size, 1);
+  const [activeTimer] = timers.values();
+  activeTimer.callback();
+  assert.equal(button.textContent, 'Save lab');
+  assert.equal(button.classList.contains('action-confirmed'), false);
+});
+
+test('save and bookmark actions pair live announcements with visible button feedback', () => {
+  const js = readFileSync(join(root, 'app.js'), 'utf8');
+  const css = readFileSync(join(root, 'styles.css'), 'utf8');
+  const html = readFileSync(join(root, 'index.html'), 'utf8');
+  assert.match(js, /confirmSaveAction\('Saved'\)/);
+  assert.match(js, /confirmBookmarkAction\('Bookmarked'\)/);
+  assert.match(js, /dom\.liveStatus\.textContent = message/);
+  assert.match(js, /dom\.liveStatus\.textContent = ''/);
+  assert.match(css, /\.button\.action-confirmed,/);
+  assert.match(css, /\.button\.action-confirmed:hover:not\(:disabled\)/);
+  assert.match(html, /id="liveStatus" class="sr-only" aria-live="polite"/);
+});
+
+test('warning and print accent colors meet AA contrast', () => {
+  const css = readFileSync(join(root, 'styles.css'), 'utf8');
+  const channel = (hex, index) => parseInt(hex.slice(index, index + 2), 16) / 255;
+  const linear = (value) => value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+  const luminance = (hex) => {
+    const r = linear(channel(hex, 1));
+    const g = linear(channel(hex, 3));
+    const b = linear(channel(hex, 5));
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const ratio = (foreground, background) => {
+    const first = luminance(foreground);
+    const second = luminance(background);
+    return (Math.max(first, second) + 0.05) / (Math.min(first, second) + 0.05);
+  };
+  const token = (block, name) => block.match(new RegExp(`--${name}: (#[0-9a-fA-F]{6})`))[1];
+  const rootBlock = css.match(/:root \{([\s\S]*?)\n\}/)[1];
+  const darkBlock = css.match(/html\[data-theme="dark"] \{([\s\S]*?)\n\}/)[1];
+  const lightRatio = ratio(token(rootBlock, 'warning'), token(rootBlock, 'bg'));
+  const darkRatio = ratio(token(darkBlock, 'warning'), token(darkBlock, 'bg'));
+  const printBlock = css.match(/@media print \{\s*:root,\s*html\[data-theme="dark"] \{([\s\S]*?)\n\s*\}/)[1];
+  const printAccentRatio = ratio(token(printBlock, 'accent-contrast'), token(printBlock, 'accent'));
+  const printAccentStrongRatio = ratio(token(printBlock, 'accent-contrast'), token(printBlock, 'accent-strong'));
+  assert.ok(lightRatio >= 4.5, `light warning contrast ${lightRatio}`);
+  assert.ok(darkRatio >= 4.5, `dark warning contrast ${darkRatio}`);
+  assert.ok(printAccentRatio >= 4.5, `print accent contrast ${printAccentRatio}`);
+  assert.ok(printAccentStrongRatio >= 4.5, `print accent strong contrast ${printAccentStrongRatio}`);
+});
+
+const runtimeFiles = ['index.html', 'styles.css', 'app.js', 'src/biophysics.js', 'src/neuroai.js', 'src/plot_a11y.js', 'src/action_feedback.js'];
 
 test('runtime source files are ASCII clean', () => {
   for (const file of runtimeFiles) {

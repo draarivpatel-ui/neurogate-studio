@@ -18,7 +18,7 @@ colors:
   synapse-blue: "#9db8ff"
   synapse-blue-print: "#4f67c8"
   lesion-amber: "#e8bc52"
-  lesion-amber-print: "#9a6b00"
+  lesion-amber-print: "#8a5f00"
   convergence-green: "#6ed79b"
   convergence-green-print: "#23774b"
   risk-red: "#ef7676"
@@ -129,7 +129,7 @@ The palette is a two-theme scientific instrument palette: dark graphite for sust
 - **Synapse Blue** (`#9db8ff` dark, `#4f67c8` light): MLP-ANN series, progress, confusion and comparison cues that must remain distinct from the SNN.
 
 ### Tertiary
-- **Lesion Amber** (`#e8bc52` dark, `#9a6b00` light): lesion state, spike markers, safety boundaries, and cautionary experimental affordances.
+- **Lesion Amber** (`#e8bc52` dark, `#8a5f00` light): lesion state, spike markers, safety boundaries, and cautionary experimental affordances.
 - **Convergence Green** (`#6ed79b` dark, `#23774b` light): successful convergence and positive training evidence.
 - **Risk Red** (`#ef7676` dark, `#b73535` light): destructive or invalid states. It is rare because the current product has no destructive experiment action.
 

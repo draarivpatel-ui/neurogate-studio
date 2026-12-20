@@ -15,10 +15,11 @@
   --accent-soft: rgba(0, 125, 115, 0.12);
   --ann: #4f67c8;
   --ann-soft: rgba(79, 103, 200, 0.13);
-  --warning: #9a6b00;
-  --warning-soft: rgba(154, 107, 0, 0.14);
+  --warning: #8a5f00;
+  --warning-soft: rgba(138, 95, 0, 0.14);
   --danger: #b73535;
   --success: #23774b;
+  --success-contrast: #ffffff;
   --shadow: 0 12px 34px rgba(35, 43, 40, 0.11);
   --focus: #005fcc;
   --selection-bg: #bde4de;
@@ -46,6 +47,7 @@ html[data-theme="dark"] {
   --warning-soft: rgba(232, 188, 82, 0.15);
   --danger: #ef7676;
   --success: #6ed79b;
+  --success-contrast: #0d1214;
   --shadow: 0 14px 38px rgba(0, 0, 0, 0.28);
   --focus: #8ae9dc;
   --selection-bg: #286c66;
@@ -228,6 +230,13 @@ p {
 .button:disabled {
   cursor: not-allowed;
   opacity: 0.55;
+}
+
+.button.action-confirmed,
+.button.action-confirmed:hover:not(:disabled) {
+  border-color: var(--success);
+  background: var(--success);
+  color: var(--success-contrast);
 }
 
 .button.primary {
@@ -1061,6 +1070,7 @@ code {
     --warning: CanvasText;
     --danger: CanvasText;
     --success: CanvasText;
+    --success-contrast: Canvas;
     --focus: Highlight;
   }
 
@@ -1100,6 +1110,8 @@ code {
     --line: #bbbbbb;
     --line-strong: #777777;
     --accent: #005d56;
+    --accent-strong: #005d56;
+    --accent-contrast: #fffdf8;
     --ann: #263f91;
     --warning: #6f5200;
     --shadow: none;

@@ -30,6 +30,15 @@ import {
   trainSNN
 } from './src/neuroai.js';
 
+import { createActionConfirmation } from './src/action_feedback.js';
+
+import {
+  normalizePlotSeries,
+  summarizeBarChart,
+  summarizeLinePlot,
+  summarizeRaster
+} from './src/plot_a11y.js';
+
 const $ = (id) => document.getElementById(id);
 const STORAGE_KEY = 'neurogate-studio-state-v1';
 const REPORT_VERSION = 2;
@@ -162,9 +171,18 @@ const appState = {
   theme: 'dark'
 };
 
+let announcementFrame = 0;
+
 function announce(message) {
-  dom.liveStatus.textContent = message;
+  dom.liveStatus.textContent = '';
+  cancelAnimationFrame(announcementFrame);
+  announcementFrame = requestAnimationFrame(() => {
+    dom.liveStatus.textContent = message;
+  });
 }
+
+const confirmSaveAction = createActionConfirmation(dom.saveButton);
+const confirmBookmarkAction = createActionConfirmation(dom.bookmarkButton);
 
 function formatNumber(value, digits = 2) {
   if (!Number.isFinite(value)) return 'none';
@@ -186,6 +204,12 @@ function svgElement(name, attrs = {}) {
   const node = document.createElementNS(SVG_NAMESPACE, name);
   for (const [key, value] of Object.entries(attrs)) node.setAttribute(key, String(value));
   return node;
+}
+
+function appendSvgTitle(svg, label) {
+  const titleNode = svgElement('title');
+  titleNode.textContent = label;
+  svg.appendChild(titleNode);
 }
 
 function clearNode(node) {
@@ -223,24 +247,20 @@ function measuredPlotWidth(container, fallback) {
   return available > 180 ? available : fallback;
 }
 
-function normalizePoints(series) {
-  return series.map((item) => {
-    const points = item.points || item.values.map((y, x) => ({ x, y }));
-    return { ...item, points };
-  });
-}
-
 function renderLinePlot(container, seriesInput, options = {}) {
-  const series = normalizePoints(seriesInput).filter((item) => item.points.length > 1);
+  const series = normalizePlotSeries(seriesInput).filter((item) => item.points.length > 1);
   clearNode(container);
   const width = options.width || measuredPlotWidth(container, 640);
   const height = options.height || 260;
   const margin = { top: 20, right: 18, bottom: 38, left: 58 };
+  const accessibilityLabel = options.ariaLabel || summarizeLinePlot(series, options);
   const svg = svgElement('svg', {
     viewBox: `0 0 ${width} ${height}`,
-    role: 'presentation',
+    role: 'img',
+    'aria-label': accessibilityLabel,
     focusable: 'false'
   });
+  appendSvgTitle(svg, accessibilityLabel);
   if (!series.length) {
     const text = svgElement('text', { x: width / 2, y: height / 2, 'text-anchor': 'middle', class: 'axis-text' });
     text.textContent = options.emptyText || 'No data yet';
@@ -366,7 +386,14 @@ function renderBarChart(container, rows, options = {}) {
   const width = options.width || measuredPlotWidth(container, 640);
   const height = options.height || 230;
   const margin = { top: 20, right: 16, bottom: 55, left: 54 };
-  const svg = svgElement('svg', { viewBox: `0 0 ${width} ${height}`, role: 'presentation', focusable: 'false' });
+  const accessibilityLabel = options.ariaLabel || summarizeBarChart(rows, options);
+  const svg = svgElement('svg', {
+    viewBox: `0 0 ${width} ${height}`,
+    role: 'img',
+    'aria-label': accessibilityLabel,
+    focusable: 'false'
+  });
+  appendSvgTitle(svg, accessibilityLabel);
   const maxValue = Math.max(1e-9, ...rows.map((row) => row.value));
   const innerW = width - margin.left - margin.right;
   const innerH = height - margin.top - margin.bottom;
@@ -424,7 +451,14 @@ function renderRaster(container, matrix, options = {}) {
   const height = options.height || 190;
   const padX = 35;
   const padY = 24;
-  const svg = svgElement('svg', { viewBox: `0 0 ${width} ${height}`, role: 'presentation', focusable: 'false' });
+  const accessibilityLabel = options.ariaLabel || summarizeRaster(matrix, options);
+  const svg = svgElement('svg', {
+    viewBox: `0 0 ${width} ${height}`,
+    role: 'img',
+    'aria-label': accessibilityLabel,
+    focusable: 'false'
+  });
+  appendSvgTitle(svg, accessibilityLabel);
   const cellW = (width - padX - 12) / Math.max(1, cols);
   const cellH = (height - padY - 18) / Math.max(1, rows);
   const title = svgElement('text', { x: padX, y: 14, class: 'axis-text' });
@@ -524,6 +558,7 @@ function renderHHBench() {
     xLabel: 'time (ms)',
     yLabel: 'membrane voltage (mV)',
     markers: sim.spikes.map((t) => ({ x: t, y: sim.maxV + 3 })),
+    ariaTitle: 'Hodgkin-Huxley membrane voltage',
     height: 300
   });
   renderLinePlot(dom.statePlot, [
@@ -534,6 +569,7 @@ function renderHHBench() {
     xLabel: 'time (ms)',
     yLabel: 'gate value',
     includeZero: true,
+    ariaTitle: 'Hodgkin-Huxley gating variables',
     height: 235
   });
   const resting = measureHHRestingPotential(params, { duration: 50, dt: 0.02 });
@@ -551,6 +587,7 @@ function renderHHBench() {
     xLabel: 'injected current (uA/cm^2)',
     yLabel: 'rate (Hz)',
     includeZero: true,
+    ariaTitle: 'Hodgkin-Huxley firing rate curve',
     height: 205
   });
   dom.fiMeta.textContent = 'Hodgkin-Huxley F-I curve';
@@ -576,6 +613,7 @@ function renderIzhBench() {
     xLabel: 'time (ms)',
     yLabel: 'membrane variable (mV scale)',
     markers: sim.spikes.map((t) => ({ x: t, y: 30 })),
+    ariaTitle: `${IZHIKEVICH_REGIMES[appState.izh.regime].label} membrane voltage`,
     height: 300
   });
   renderLinePlot(dom.statePlot, [{
@@ -585,6 +623,7 @@ function renderIzhBench() {
   }], {
     xLabel: 'time (ms)',
     yLabel: 'recovery variable',
+    ariaTitle: `${IZHIKEVICH_REGIMES[appState.izh.regime].label} recovery variable`,
     height: 235
   });
   dom.restingReadout.textContent = '-65.00 mV initial';
@@ -605,6 +644,7 @@ function renderIzhBench() {
     xLabel: 'injected current',
     yLabel: 'rate (Hz)',
     includeZero: true,
+    ariaTitle: `${appState.izh.regime} firing rate curve`,
     height: 205
   });
   dom.fiMeta.textContent = 'Izhikevich F-I curve';
@@ -619,7 +659,12 @@ function renderRegimeComparison() {
     display: `${sim.spikeRateHz.toFixed(0)}`,
     color: key === appState.izh.regime ? themeVar('--warning') : themeVar('--accent')
   }));
-  renderBarChart(dom.regimePlot, rows, { yLabel: 'rate (Hz)', height: 205 });
+  renderBarChart(dom.regimePlot, rows, {
+    yLabel: 'rate (Hz)',
+    ariaTitle: 'Izhikevich firing-rate regime comparison',
+    valueUnit: 'Hz',
+    height: 205
+  });
 }
 
 function renderSTDPBench() {
@@ -633,6 +678,7 @@ function renderSTDPBench() {
     yLabel: 'weight change',
     referenceX: appState.stdp.deltaT,
     includeZero: true,
+    ariaTitle: 'STDP weight change curve',
     height: 190
   });
   const evolution = simulateSTDPWeightEvolution({
@@ -647,6 +693,7 @@ function renderSTDPBench() {
     xLabel: 'pairing number',
     yLabel: 'weight',
     includeZero: true,
+    ariaTitle: 'Synaptic weight evolution',
     height: 190
   });
   dom.stdpValue.textContent = `Delta t = ${appState.stdp.deltaT} ms, Delta w = ${stdpDeltaW(appState.stdp.deltaT).toExponential(3)}`;
@@ -690,6 +737,7 @@ function renderDecoderPreview() {
   })), {
     xLabel: 'time (ms)',
     yLabel: 'synthetic amplitude (uV)',
+    ariaTitle: `${sample.label} synthetic waveform`,
     height: 245
   });
   dom.rasterMeta.textContent = `${sample.label}, generated input raster plus trained hidden response`;
@@ -739,6 +787,7 @@ function renderLossPlot() {
     yLabel: 'cross-entropy loss',
     includeZero: true,
     height: 185,
+    ariaTitle: 'SNN and ANN training loss',
     emptyText: 'Train both models to draw the loss curves'
   });
 }
@@ -993,6 +1042,7 @@ function updateDecoderReadouts() {
     xLabel: 'SNR (dB)',
     yLabel: 'accuracy (%)',
     includeZero: true,
+    ariaTitle: 'Noise sweep accuracy',
     height: 165
   });
   renderLinePlot(dom.lesionCurvePlot, [
@@ -1002,6 +1052,7 @@ function updateDecoderReadouts() {
     xLabel: 'hidden neurons silenced (%)',
     yLabel: 'accuracy (%)',
     includeZero: true,
+    ariaTitle: 'Lesion accuracy curve',
     height: 165
   });
   renderConfusionMatrix(dom.snnConfusion, r.cleanSnn.confusion, 'LIF-SNN');
@@ -1285,6 +1336,7 @@ async function bookmarkState() {
   const encoded = btoa(JSON.stringify(collectSettings()));
   const url = `${location.href.split("#")[0]}#state=${encoded}`;
   history.replaceState(null, '', `#state=${encoded}`);
+  confirmBookmarkAction('Bookmarked');
   try {
     await navigator.clipboard.writeText(url);
     announce('State bookmark copied to the clipboard.');
@@ -1325,8 +1377,16 @@ function resetDecoder() {
   renderEmptyState(dom.snnConfusion, 'Train both models to fill the SNN confusion matrix.');
   renderEmptyState(dom.annConfusion, 'Train both models to fill the ANN confusion matrix.');
   renderEmptyState(dom.featureAttributionPlot, 'Train both models to compare feature attribution.');
-  renderLinePlot(dom.noiseSweepPlot, [], { height: 165, emptyText: 'Train models for the noise sweep' });
-  renderLinePlot(dom.lesionCurvePlot, [], { height: 165, emptyText: 'Train models for the lesion curve' });
+  renderLinePlot(dom.noiseSweepPlot, [], {
+    height: 165,
+    ariaTitle: 'Noise sweep accuracy',
+    emptyText: 'Train models for the noise sweep'
+  });
+  renderLinePlot(dom.lesionCurvePlot, [], {
+    height: 165,
+    ariaTitle: 'Lesion accuracy curve',
+    emptyText: 'Train models for the lesion curve'
+  });
   renderReport();
   announce('Decoder experiment reset.');
 }
@@ -1343,6 +1403,7 @@ function wireEvents() {
   });
   dom.saveButton.addEventListener('click', () => {
     persistSettings();
+    confirmSaveAction('Saved');
     announce('Lab settings saved locally in this browser.');
   });
   dom.bookmarkButton.addEventListener('click', bookmarkState);
@@ -1452,8 +1513,16 @@ function initialize() {
   renderBiophysics();
   renderDecoderPreview();
   renderLossPlot();
-  renderLinePlot(dom.noiseSweepPlot, [], { height: 165, emptyText: 'Train models for the noise sweep' });
-  renderLinePlot(dom.lesionCurvePlot, [], { height: 165, emptyText: 'Train models for the lesion curve' });
+  renderLinePlot(dom.noiseSweepPlot, [], {
+    height: 165,
+    ariaTitle: 'Noise sweep accuracy',
+    emptyText: 'Train models for the noise sweep'
+  });
+  renderLinePlot(dom.lesionCurvePlot, [], {
+    height: 165,
+    ariaTitle: 'Lesion accuracy curve',
+    emptyText: 'Train models for the lesion curve'
+  });
   renderEmptyState(dom.snnConfusion, 'Train both models to fill the SNN confusion matrix.');
   renderEmptyState(dom.annConfusion, 'Train both models to fill the ANN confusion matrix.');
   renderEmptyState(dom.featureAttributionPlot, 'Train both models to compare feature attribution.');

@@ -72,7 +72,7 @@ dh/dt = alpha_h(V)(1 - h) - beta_h(V)h
 dn/dt = alpha_n(V)(1 - n) - beta_n(V)n
 ```
 
-The implementation uses absolute millivolt units with `ENa = 55 mV`, `EK = -77 mV`, and `EL = -54.4 mV`. Sliders control injected current, sodium conductance, potassium conductance, leak conductance, and a Q10 temperature factor. Presets model healthy channels, partial TTX sodium block, partial TEA potassium block, and a hyperexcitable state.
+The implementation uses absolute millivolt units with `ENa = 55 mV`, `EK = -77 mV`, and `EL = -54.4 mV`. Sliders control injected current, sodium conductance, potassium conductance, leak conductance, and a rate multiplier that scales the gating kinetics. Presets model healthy channels, TTX with 88% sodium block, TEA with 65% potassium block, and a hyperexcitable state with 22% more sodium and 18% less potassium conductance. When a preset applies a hidden multiplier, the slider readout shows both the set value and the effective conductance (for example, `120 set -> 14.4 mS/cm^2 effective (88% Na+ block)`).
 
 The automated tests check resting potential near `-65 mV`, action potential peaks above `+20 mV`, hyperpolarization undershoot, spike elimination under the TTX preset, finite rate equations near singularities, and RK4 timestep convergence.
 
@@ -126,15 +126,15 @@ The energy comparison is an estimate, and every part of it is shown.
 
 ```text
 ANN dense MACs = input_size x hidden_size + hidden_size x output_size
-ANN energy = dense MACs x 3.7 pJ
+ANN energy = dense MACs x 4.6 pJ (3.7 pJ FP32 multiply + 0.9 pJ FP32 add, Horowitz ISSCC 2014, 45nm CMOS)
 SNN SOPs = input spike events x hidden fanout + hidden spike events x output fanout
 SNN energy = spike-triggered SOPs x 0.9 pJ
 energy ratio     = ANN pJ / SNN pJ
 ```
 
-With rate encoding the spiking network runs about 401 sparse synaptic operations per sample and the ANN runs 224 dense MACs. The spiking network therefore does about 1.79 times as many operations, not fewer. The estimated ANN energy is still 2.29 times the SNN estimate, and that difference comes entirely from assuming 0.9 pJ for an accumulate (AC) and 3.7 pJ for a multiply-accumulate (MAC). With latency encoding the ratio is 1.23.
+With rate encoding the spiking network runs about 401 sparse synaptic operations per sample and the ANN runs 224 dense MACs. The spiking network therefore does about 1.79 times as many operations, not fewer. The estimated ANN energy is still about 2.85 times the SNN estimate, and that difference comes entirely from assuming 0.9 pJ for an accumulate (AC) and 4.6 pJ for a multiply-accumulate (MAC, from Horowitz ISSCC 2014: 3.7 pJ FP32 multiply + 0.9 pJ FP32 add in 45nm CMOS). With latency encoding the ratio is about 1.53.
 
-These are educational estimates, not measurements of a chip. The count leaves out the 384 membrane leak updates the spiking network makes per sample (24 steps for 16 neurons). Charging those at the MAC cost would erase the gap, and a test in the suite checks that statement.
+These are educational estimates, not measurements of a chip. The count leaves out the 384 membrane leak updates the spiking network makes per sample (24 steps for 16 neurons). Charging those at the MAC cost of 4.6 pJ would erase the gap, and a test in the suite checks that statement.
 
 ## Noise and lesion experiments
 

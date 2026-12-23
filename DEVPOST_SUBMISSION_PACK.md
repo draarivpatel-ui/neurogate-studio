@@ -20,9 +20,9 @@ NeuroAI often appears as two separate stories. In one story, neurons are beautif
 
 NeuroGate Studio is a zero-dependency browser laboratory that runs completely offline.
 
-The biophysics bench integrates the four-equation Hodgkin-Huxley model with RK4 and includes conductance sliders, temperature scaling, TTX and TEA channel-blocker presets, firing-rate curves, five Izhikevich cortical firing regimes, and an interactive STDP pairing window.
+The biophysics bench integrates the four-equation Hodgkin-Huxley model with RK4 and includes conductance sliders, a rate multiplier for gating kinetics, TTX (88% Na+ block) and TEA (65% K+ block) channel-blocker presets with explicit effective-conductance readouts, firing-rate curves, five Izhikevich cortical firing regimes, and an interactive STDP pairing window.
 
-The decoding bench generates deterministic synthetic neural waveforms and spike trains for four educational classes: Alpha Rest, Sleep Spindle, Motor Imagery, and Rhythmic Spike-Wave. It trains a leaky integrate-and-fire spiking neural network and a conventional ReLU MLP side by side in the browser. Visitors can inspect training loss, held-out accuracy, confusion matrices, spike rasters, feature attribution, noise robustness, and an energy estimate that shows its operation counts and assumed costs. One button runs a guided demo from a sodium block to training to the noise test.
+The decoding bench generates deterministic synthetic neural waveforms and spike trains for four educational classes: Alpha Rest, Sleep Spindle, Motor Imagery, and Rhythmic Spike-Wave. It trains a leaky integrate-and-fire spiking neural network and a conventional ReLU MLP side by side in the browser. A visible pipeline strip shows the true signal path: Recorded Signal (24-neuron population) -> 10 Summary Features -> Rate-Encoded Input Spikes -> SNN Hidden Raster, with each stage rendered as its own raster plot. Visitors can inspect training loss, held-out accuracy, confusion matrices, spike rasters, feature attribution across all 32 test samples (4 classes), noise robustness, and an energy estimate that shows its operation counts and assumed costs. One button runs a guided demo from a sodium block to training to the noise test.
 
 The lesion sandbox silences up to 60 percent of hidden neurons in both models. Accuracy curves, raster plots, and attribution maps update live, making redundancy and fragility visible instead of abstract.
 
@@ -44,7 +44,7 @@ The same modules run in the browser and under `node --test`. `src/biophysics.js`
 
 The SNN uses leaky integrate-and-fire hidden neurons over 24 simulation steps. Rate encoding uses a deterministic Bernoulli event stream, while latency encoding emits one early-or-late event per feature. Training optimizes cross-entropy with a deterministic mean-field surrogate gradient through the spiking nonlinearity.
 
-The test suite contains more than 80 deterministic tests. It verifies Hodgkin-Huxley resting potential, spike peak, undershoot, TTX blockade, RK4 convergence, Izhikevich regime differences, STDP causality and exponential decay, dataset reproducibility and separability, at least 85 percent held-out accuracy for both decoders, energy formula invariants, noise behavior, lesion monotonicity for the deterministic curve, accessibility landmarks, ASCII-clean source, and zero external asset or network references.
+The test suite contains 118 deterministic tests. It verifies Hodgkin-Huxley resting potential, spike peak, undershoot, TTX blockade, RK4 convergence, Izhikevich regime differences, STDP causality and exponential decay, dataset reproducibility and separability, at least 85 percent held-out accuracy for both decoders, energy formula invariants, noise behavior, lesion monotonicity for the deterministic curve, accessibility landmarks, ASCII-clean source, and zero external asset or network references.
 
 ## Challenges
 
@@ -52,7 +52,7 @@ The main scientific challenge was keeping the project honest while still making 
 
 A second challenge was dataset ethics. Real EEG or patient data would be inappropriate for this project and unnecessary for its lesson. The solution was a deterministic synthetic generator with class-specific rhythms, noise, and spike synchrony, paired with tests that verify that the classes are scientifically distinct.
 
-A third challenge was energy comparison. SNN and ANN energy numbers are often quoted without context. In our test the spiking network runs about 401 sparse synaptic operations per sample against 224 dense MACs, so it does more operations. The ANN estimate is 2.29 times the SNN estimate only because an accumulate is assumed to cost 0.9 pJ and a multiply-accumulate 3.7 pJ. The page prints the counts and constants beside the result and says it is not a hardware measurement.
+A third challenge was energy comparison. SNN and ANN energy numbers are often quoted without context. In our test the spiking network runs about 401 sparse synaptic operations per sample against 224 dense MACs, so it does more operations. The ANN estimate is about 2.85 times the SNN estimate only because an accumulate is assumed to cost 0.9 pJ and a multiply-accumulate costs 4.6 pJ (3.7 pJ FP32 multiply + 0.9 pJ FP32 add, from Horowitz, ISSCC 2014, 45nm CMOS). The page prints the counts and constants beside the result and says it is not a hardware measurement.
 
 A fourth challenge was a fair noise test. An earlier version added noise to the brain waves but not to the spikes, which made the ordinary network look untouched by noise. Now both inputs are corrupted by the same share and averaged over five fixed seeds. At 0 dB the ordinary network averages 96.9 percent and the spiking network 84.4 percent, and the ordinary network leads on every seed. At -5 dB the averages are 75.0 and 60.0 percent, and the ordinary network wins four seeds and ties one. That last order is less certain because it changes when the assumed background firing rate is raised.
 
@@ -80,9 +80,9 @@ All waveforms and spike trains in NeuroGate Studio are synthetic teaching signal
 
 ## Two-minute Demo Walkthrough
 
-Open the application and select Run Guided Demo. A healthy neuron fires, sodium channels are partly blocked, and the spikes stop. Both networks then train, and the page moves to the noise test, where each result is a mean and range over five seeds.
+Open the application and select Run Guided Demo. A healthy neuron fires, TTX blocks 88% of sodium channels (120 set -> 14.4 mS/cm^2 effective), and the spikes stop. Both networks then train, and the page moves to the noise test, where each result is a mean and range over five seeds.
 
-After the guided demo, use the Hodgkin-Huxley current slider. Watch membrane voltage spike, then change the preset to TTX partial Na+ block. The spike disappears. Return to Healthy and inspect the gating plot to see sodium activation, sodium inactivation, and potassium activation move on different timescales.
+After the guided demo, use the Hodgkin-Huxley current slider. Watch membrane voltage spike, then change the preset to TTX (88% Na+ block). The slider readout shows the effective conductance drop from 120 to 14.4 mS/cm^2 and the spike disappears. Return to Healthy and inspect the gating plot to see sodium activation, sodium inactivation, and potassium activation move on different timescales.
 
 Switch to Izhikevich. Compare Regular Spiking with Fast Spiking, then select Chattering and observe the clustered spikes. Scroll to the STDP panel and move the pairing offset from positive to negative. The curve crosses from potentiation into depression and the weight evolution reverses direction.
 

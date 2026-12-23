@@ -19,9 +19,9 @@ export const HH_DEFAULTS = Object.freeze({
 
 export const HH_PRESETS = Object.freeze({
   healthy: Object.freeze({ label: 'Healthy', naFactor: 1, kFactor: 1, leakFactor: 1 }),
-  ttx: Object.freeze({ label: 'TTX partial Na+ block', naFactor: 0.12, kFactor: 1, leakFactor: 1 }),
-  tea: Object.freeze({ label: 'TEA partial K+ block', naFactor: 1, kFactor: 0.35, leakFactor: 1 }),
-  hyperexcitable: Object.freeze({ label: 'Hyperexcitable', naFactor: 1.22, kFactor: 0.82, leakFactor: 0.9 })
+  ttx: Object.freeze({ label: 'TTX (88% Na+ block)', naFactor: 0.12, kFactor: 1, leakFactor: 1 }),
+  tea: Object.freeze({ label: 'TEA (65% K+ block)', naFactor: 1, kFactor: 0.35, leakFactor: 1 }),
+  hyperexcitable: Object.freeze({ label: 'Hyperexcitable (22% more Na+, 18% less K+)', naFactor: 1.22, kFactor: 0.82, leakFactor: 0.9 })
 });
 
 function vtrap(x, y) {

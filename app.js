@@ -130,6 +130,7 @@ const dom = {
   waveformPlot: $('waveformPlot'),
   rasterMeta: $('rasterMeta'),
   inputRasterPlot: $('inputRasterPlot'),
+  encodedRasterPlot: $('encodedRasterPlot'),
   hiddenRasterPlot: $('hiddenRasterPlot'),
   trainingStatus: $('trainingStatus'),
   lossPlot: $('lossPlot'),
@@ -523,11 +524,41 @@ function currentHHParams() {
 }
 
 function updateControlReadouts() {
+  const preset = HH_PRESETS[appState.hh.preset] || HH_PRESETS.healthy;
+  const effectiveGNa = Number(appState.hh.gNa) * preset.naFactor;
+  const effectiveGK = Number(appState.hh.gK) * preset.kFactor;
+  const effectiveGL = Number(appState.hh.gL) * preset.leakFactor;
+  const naBlockPct = Math.round((1 - preset.naFactor) * 100);
+  const kBlockPct = Math.round((1 - preset.kFactor) * 100);
+  const naChangePct = Math.round((preset.naFactor - 1) * 100);
+  const kChangePct = Math.round((preset.kFactor - 1) * 100);
+
   dom.iExtValue.textContent = `${Number(appState.hh.iExt).toFixed(1)} uA/cm^2`;
-  dom.gNaValue.textContent = `${Number(appState.hh.gNa).toFixed(0)} mS/cm^2`;
-  dom.gKValue.textContent = `${Number(appState.hh.gK).toFixed(1)} mS/cm^2`;
-  dom.gLValue.textContent = `${Number(appState.hh.gL).toFixed(2)} mS/cm^2`;
-  dom.q10Value.textContent = `${Number(appState.hh.q10).toFixed(2)} Q10`;
+
+  if (preset.naFactor !== 1) {
+    const direction = preset.naFactor < 1 ? 'block' : 'increase';
+    const pct = Math.abs(preset.naFactor < 1 ? naBlockPct : naChangePct);
+    dom.gNaValue.textContent = `${Number(appState.hh.gNa).toFixed(0)} set -> ${effectiveGNa.toFixed(1)} mS/cm^2 effective (${pct}% Na+ ${direction})`;
+  } else {
+    dom.gNaValue.textContent = `${Number(appState.hh.gNa).toFixed(0)} mS/cm^2`;
+  }
+
+  if (preset.kFactor !== 1) {
+    const direction = preset.kFactor < 1 ? 'block' : 'increase';
+    const pct = Math.abs(preset.kFactor < 1 ? kBlockPct : kChangePct);
+    dom.gKValue.textContent = `${Number(appState.hh.gK).toFixed(1)} set -> ${effectiveGK.toFixed(1)} mS/cm^2 effective (${pct}% K+ ${direction})`;
+  } else {
+    dom.gKValue.textContent = `${Number(appState.hh.gK).toFixed(1)} mS/cm^2`;
+  }
+
+  if (preset.leakFactor !== 1) {
+    const pct = Math.round((1 - preset.leakFactor) * 100);
+    dom.gLValue.textContent = `${Number(appState.hh.gL).toFixed(2)} set -> ${effectiveGL.toFixed(2)} mS/cm^2 effective (${pct}% leak reduction)`;
+  } else {
+    dom.gLValue.textContent = `${Number(appState.hh.gL).toFixed(2)} mS/cm^2`;
+  }
+
+  dom.q10Value.textContent = `${Number(appState.hh.q10).toFixed(2)}x rate`;
   dom.izhCurrentValue.textContent = `${Number(appState.izh.current).toFixed(1)} arbitrary units`;
   dom.stdpValue.textContent = summarizeStdpPairing(appState.stdp.deltaT, appState.stdp.repetitions);
   dom.sampleIndexValue.textContent = String(appState.decoder.sampleIndex);
@@ -740,9 +771,9 @@ function renderDecoderPreview() {
     ariaTitle: `${sample.label} synthetic waveform`,
     height: 245
   });
-  dom.rasterMeta.textContent = `${sample.label}, generated input raster plus trained hidden response`;
+  dom.rasterMeta.textContent = `${sample.label}: recorded signal -> 10 features -> encoded SNN input -> hidden raster`;
   renderRaster(dom.inputRasterPlot, sample.spikeTrain, {
-    title: 'Synthetic input spike train',
+    title: 'Recorded Synthetic Signal (24-neuron population)',
     color: themeVar('--ann'),
     xLabel: 'time bin over 2 s'
   });
@@ -751,14 +782,26 @@ function renderDecoderPreview() {
       lesionIndices: lesionIndices('snn'),
       encoding: appState.decoder.encoding
     });
+    const encodedRaster = transpose(output.encoded.signal);
+    renderRaster(dom.encodedRasterPlot, encodedRaster, {
+      title: `Rate-Encoded Input Spikes (${output.encoded.mode}, ${NEUROAI_CONSTANTS.inputSize} features)`,
+      color: themeVar('--warning'),
+      xLabel: 'simulation step (1 ms)'
+    });
     renderRaster(dom.hiddenRasterPlot, transpose(output.raster), {
-      title: 'LIF hidden raster',
+      title: 'SNN Hidden Raster (16 LIF neurons)',
       color: themeVar('--accent'),
       xLabel: 'simulation step (1 ms)'
     });
   } else {
+    renderRaster(dom.encodedRasterPlot, Array.from({ length: NEUROAI_CONSTANTS.inputSize }, () => new Array(NEUROAI_CONSTANTS.snnTimeSteps).fill(0)), {
+      title: 'Rate-Encoded Input Spikes (waits for training)',
+      color: themeVar('--warning'),
+      emptyText: 'Train both models to see the encoded SNN input',
+      xLabel: 'simulation step (1 ms)'
+    });
     renderRaster(dom.hiddenRasterPlot, Array.from({ length: NEUROAI_CONSTANTS.hiddenSize }, () => new Array(NEUROAI_CONSTANTS.snnTimeSteps).fill(0)), {
-      title: 'LIF hidden raster waits for training',
+      title: 'SNN Hidden Raster (waits for training)',
       color: themeVar('--accent'),
       emptyText: 'Train both models to activate the hidden raster',
       xLabel: 'simulation step (1 ms)'
@@ -909,7 +952,7 @@ async function runGuidedDemo() {
     appState.hh.preset = 'ttx';
     syncControlsFromState();
     renderBiophysics();
-    showDemoStep(`Step 1 of 3. Na+ channels are partly blocked. Spikes went from ${healthySpikes} to ${appState.lastHH.spikeCount}.`, voltagePanel);
+    showDemoStep(`Step 1 of 3. TTX blocks 88% of Na+ channels (120 -> 14.4 mS/cm^2 effective). Spikes went from ${healthySpikes} to ${appState.lastHH.spikeCount}.`, voltagePanel);
     await pause(2800);
     restoreNeuron();
 
@@ -1000,11 +1043,11 @@ function evaluateDecoder(freshNoiseCurve = null) {
     mode: appState.decoder.lesionMode,
     seed: NEUROAI_CONSTANTS.lesionSeed
   });
-  const snnAttribution = featureAttribution(appState.snn, dataset.test.slice(0, 8), 'snn', {
+  const snnAttribution = featureAttribution(appState.snn, dataset.test, 'snn', {
     lesionIndices: snnIndices,
     encoding: appState.decoder.encoding
   });
-  const annAttribution = featureAttribution(appState.mlp, dataset.test.slice(0, 8), 'mlp', { lesionIndices: annIndices });
+  const annAttribution = featureAttribution(appState.mlp, dataset.test, 'mlp', { lesionIndices: annIndices });
   appState.results = {
     cleanSnn,
     cleanAnn,
@@ -1127,7 +1170,7 @@ function renderFeatureAttribution(snnRows, annRows) {
     row.appendChild(value);
     dom.featureAttributionPlot.appendChild(row);
   });
-  dom.featureMeta.textContent = 'Top bar SNN, lower bar ANN, values shown as SNN / ANN';
+  dom.featureMeta.textContent = 'Across all 32 test samples (4 classes). Top bar SNN, lower bar ANN, values shown as SNN / ANN';
 }
 
 function renderEmptyState(container, message) {
@@ -1405,7 +1448,7 @@ function resetDecoder() {
   dom.snnOps.textContent = '0';
   dom.annOps.textContent = '0';
   dom.energyRatio.textContent = 'not trained';
-  dom.energyFormula.textContent = 'ANN pJ = MACs x 3.7. SNN pJ = SOPs x 0.9.';
+  dom.energyFormula.textContent = 'ANN pJ = MACs x 4.6 (Horowitz ISSCC 2014). SNN pJ = SOPs x 0.9.';
   clearNode(dom.noiseResult);
   renderEmptyState(dom.snnConfusion, 'Train both models to fill the SNN confusion matrix.');
   renderEmptyState(dom.annConfusion, 'Train both models to fill the ANN confusion matrix.');

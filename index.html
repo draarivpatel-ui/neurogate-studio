@@ -69,9 +69,9 @@
               <label for="hhPreset">Channel state preset</label>
               <select id="hhPreset">
                 <option value="healthy">Healthy</option>
-                <option value="ttx">TTX partial Na+ block</option>
-                <option value="tea">TEA partial K+ block</option>
-                <option value="hyperexcitable">Hyperexcitable</option>
+                <option value="ttx">TTX (88% Na+ block)</option>
+                <option value="tea">TEA (65% K+ block)</option>
+                <option value="hyperexcitable">Hyperexcitable (22% more Na+, 18% less K+)</option>
               </select>
             </div>
             <div class="slider-row">
@@ -91,7 +91,7 @@
               <input id="gL" type="range" min="0.1" max="1" step="0.01" value="0.3">
             </div>
             <div class="slider-row">
-              <label for="q10">Temperature factor <output id="q10Value" for="q10">1.00 Q10</output></label>
+              <label for="q10">Rate multiplier <output id="q10Value" for="q10">1.00x rate</output></label>
               <input id="q10" type="range" min="0.5" max="3" step="0.05" value="1">
             </div>
           </div>
@@ -246,7 +246,7 @@
 
           <details class="note-block">
             <summary>Energy accounting</summary>
-            <p>ANN energy uses dense multiply-accumulate operations. SNN energy counts only spike-triggered accumulate operations from the emitted input and hidden events. The SNN runs more operations than the ANN here, so its lower estimate comes from the cheaper cost assumed for each one. Membrane leak updates are not counted, and charging them at the MAC cost would erase the gap. Random lesions use fixed seed 51, so the curve is a reproducible illustrative slice rather than a confidence interval. The constants are educational estimates and are printed beside every reported ratio.</p>
+            <p>ANN energy uses dense multiply-accumulate operations at 4.6 pJ each (3.7 pJ FP32 multiply + 0.9 pJ FP32 add, from Horowitz, ISSCC 2014, 45nm CMOS). SNN energy counts only spike-triggered accumulate operations from the emitted input and hidden events at 0.9 pJ each. The SNN runs more operations than the ANN here, so its lower estimate comes from the cheaper cost assumed for each one. Membrane leak updates are not counted, and charging them at the MAC cost would erase the gap. Random lesions use fixed seed 51, so the curve is a reproducible illustrative slice rather than a confidence interval. The constants are educational estimates and are printed beside every reported ratio.</p>
           </details>
         </aside>
 
@@ -261,11 +261,15 @@
 
           <article class="panel plot-panel" aria-labelledby="rasterTitle">
             <div class="panel-heading">
-              <h3 id="rasterTitle">Input spike train and SNN hidden raster</h3>
-              <output id="rasterMeta" class="plot-meta">24 synthetic neurons</output>
+              <h3 id="rasterTitle">Signal to spikes pipeline</h3>
+              <output id="rasterMeta" class="plot-meta">Recorded signal -> features -> encoded input -> hidden raster</output>
             </div>
-            <div class="raster-grid">
+            <p class="pipeline-strip" role="note" aria-label="Processing pipeline">
+              Recorded Signal (24-neuron population) -> 10 Summary Features -> Rate-Encoded Input Spikes -> SNN Hidden Raster
+            </p>
+            <div class="raster-grid raster-grid-three">
               <div id="inputRasterPlot" class="raster-plot"></div>
+              <div id="encodedRasterPlot" class="raster-plot"></div>
               <div id="hiddenRasterPlot" class="raster-plot"></div>
             </div>
           </article>
@@ -297,7 +301,7 @@
               <div><dt>ANN dense MACs</dt><dd id="annOps">0</dd></div>
               <div><dt>Estimated energy</dt><dd id="energyRatio">not trained</dd></div>
             </dl>
-            <p id="energyFormula" class="formula-note">ANN pJ = MACs x 3.7. SNN pJ = SOPs x 0.9.</p>
+            <p id="energyFormula" class="formula-note">ANN pJ = MACs x 4.6 (Horowitz ISSCC 2014). SNN pJ = SOPs x 0.9.</p>
           </div>
           <section id="noiseTest" class="result-block" aria-labelledby="noiseTestTitle">
             <h3 id="noiseTestTitle">Noise test</h3>
@@ -323,7 +327,7 @@
         <article class="panel" aria-labelledby="featureTitle">
           <div class="panel-heading">
             <h3 id="featureTitle">Feature attribution</h3>
-            <output id="featureMeta" class="plot-meta">Mean absolute probability change</output>
+            <output id="featureMeta" class="plot-meta">Across all 32 test samples (4 classes)</output>
           </div>
           <div id="featureAttributionPlot" class="feature-bars" role="img" aria-label="Feature attribution bars for the current lesion state"></div>
         </article>

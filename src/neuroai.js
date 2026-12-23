@@ -9,7 +9,7 @@ export const NEUROAI_CONSTANTS = Object.freeze({
   hiddenSize: 16,
   outputSize: 4,
   snnTimeSteps: 24,
-  macPicojoules: 3.7,
+  macPicojoules: 4.6,
   sopPicojoules: 0.9,
   cleanSnrDb: 30,
   spikeBackgroundHz: 8,
@@ -862,7 +862,7 @@ export function compareEnergy(snnModel, annModel, samples, options = {}) {
     ann,
     efficiencyRatio: ratio,
     operationRatio: ann.meanMacs > 0 ? snn.meanSops / ann.meanMacs : Infinity,
-    formula: 'ANN energy = dense MACs x 3.7 pJ. SNN energy = spike-triggered synaptic operations x 0.9 pJ. Ratio = ANN pJ / SNN pJ. The per-operation costs are assumed, not measured, and membrane updates are not counted.',
+    formula: 'ANN energy = dense MACs x 4.6 pJ (3.7 pJ FP32 multiply + 0.9 pJ FP32 add, Horowitz ISSCC 2014, 45nm CMOS). SNN energy = spike-triggered synaptic operations x 0.9 pJ. Ratio = ANN pJ / SNN pJ. The per-operation costs are assumed, not measured, and membrane updates are not counted.',
     constants: {
       macPicojoules: NEUROAI_CONSTANTS.macPicojoules,
       sopPicojoules: NEUROAI_CONSTANTS.sopPicojoules
@@ -871,7 +871,7 @@ export function compareEnergy(snnModel, annModel, samples, options = {}) {
 }
 
 export function describeEnergy(energy) {
-  return `The SNN runs ${energy.snn.meanSops.toFixed(1)} sparse synaptic operations per sample and the ANN runs ${energy.ann.meanMacs.toFixed(0)} dense MACs, so the SNN does ${energy.operationRatio.toFixed(2)}x the operation count. The estimated energy difference comes from the assumed cost of ${energy.constants.sopPicojoules} pJ per accumulate (AC) and ${energy.constants.macPicojoules} pJ per multiply-accumulate (MAC). It is not a hardware measurement.`;
+  return `The SNN runs ${energy.snn.meanSops.toFixed(1)} sparse synaptic operations per sample and the ANN runs ${energy.ann.meanMacs.toFixed(0)} dense MACs, so the SNN does ${energy.operationRatio.toFixed(2)}x the operation count. The estimated energy difference comes from the assumed cost of ${energy.constants.sopPicojoules} pJ per accumulate (AC) and ${energy.constants.macPicojoules} pJ per multiply-accumulate (MAC: 3.7 pJ FP32 multiply + 0.9 pJ FP32 add, Horowitz ISSCC 2014, 45nm CMOS). It is not a hardware measurement.`;
 }
 
 export function hiddenActivityRanking(model, samples, kind = model.kind) {

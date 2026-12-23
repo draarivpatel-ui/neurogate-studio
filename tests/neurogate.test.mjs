@@ -113,13 +113,13 @@ test('HH healthy preset produces repeated spikes at 10 uA/cm2', () => {
   assert.ok(sim.spikeCount >= 4, `spike count ${sim.spikeCount}`);
 });
 
-test('TTX partial sodium block eliminates spikes at the same drive', () => {
+test('TTX 88% sodium block eliminates spikes at the same drive', () => {
   const sim = simulateHH({ iExt: 10, ...HH_PRESETS.ttx }, { duration: 90, dt: 0.01 });
   assert.equal(sim.spikeCount, 0);
   assert.ok(sim.maxV < 0, `blocked peak ${sim.maxV}`);
 });
 
-test('TEA potassium block alters repolarization while preserving excitability', () => {
+test('TEA 65% potassium block alters repolarization while preserving excitability', () => {
   const sim = simulateHH({ iExt: 10, ...HH_PRESETS.tea }, { duration: 90, dt: 0.01 });
   assert.ok(sim.spikeCount > 0);
   assert.ok(sim.maxV > 20);
@@ -164,7 +164,7 @@ test('single RK4 step returns finite state values', () => {
   assert.ok(Object.values(next).every(Number.isFinite));
 });
 
-test('temperature Q10 acceleration shortens first spike latency', () => {
+test('rate multiplier acceleration shortens first spike latency', () => {
   const normal = simulateHH({ iExt: 10, q10: 1 }, { duration: 90, dt: 0.01 });
   const warm = simulateHH({ iExt: 10, q10: 2 }, { duration: 90, dt: 0.01 });
   assert.ok(warm.firstSpikeTime < normal.firstSpikeTime);
@@ -430,13 +430,13 @@ test('SNN SOP count is positive and spike dependent', () => {
 });
 
 test('energy accounting obeys the published picojoule formula', () => {
-  assert.ok(Math.abs(energy.ann.meanEnergyPicojoules - energy.ann.meanMacs * 3.7) < 1e-9);
+  assert.ok(Math.abs(energy.ann.meanEnergyPicojoules - energy.ann.meanMacs * 4.6) < 1e-9);
   assert.ok(Math.abs(energy.snn.meanEnergyPicojoules - energy.snn.meanSops * 0.9) < 1e-9);
 });
 
 test('SNN runs more operations, so its lower estimate comes only from the assumed cost per operation', () => {
   assert.ok(energy.operationRatio > 1, `operation ratio ${energy.operationRatio}`);
-  assert.ok(Math.abs(energy.efficiencyRatio - (3.7 / 0.9) / energy.operationRatio) < 1e-9);
+  assert.ok(Math.abs(energy.efficiencyRatio - (4.6 / 0.9) / energy.operationRatio) < 1e-9);
   assert.ok(energy.efficiencyRatio > 1, `ratio ${energy.efficiencyRatio}`);
 });
 
@@ -451,7 +451,7 @@ test('energy explanation states the operation counts and that the costs are assu
 test('charging membrane leak updates at the MAC cost would erase the estimated energy gap', () => {
   const leakUpdates = NEUROAI_CONSTANTS.snnTimeSteps * NEUROAI_CONSTANTS.hiddenSize;
   assert.equal(leakUpdates, 384);
-  assert.ok(energy.snn.meanEnergyPicojoules + leakUpdates * 3.7 > energy.ann.meanEnergyPicojoules);
+  assert.ok(energy.snn.meanEnergyPicojoules + leakUpdates * 4.6 > energy.ann.meanEnergyPicojoules);
 });
 
 test('noise corrupts both the waveform features and the spike features', () => {
@@ -1230,4 +1230,103 @@ test('required project documents exist', () => {
   for (const file of ['README.md', 'DEVPOST_SUBMISSION_PACK.md', 'LICENSE']) {
     assert.equal(existsSync(join(root, file)), true, `${file} missing`);
   }
+});
+
+// Regression tests for the Opus judge audit fixes
+
+test('FIX 1: raster panel shows the true signal-to-spikes pipeline with three stages', () => {
+  const html = readFileSync(join(root, 'index.html'), 'utf8');
+  const js = readFileSync(join(root, 'app.js'), 'utf8');
+  assert.match(html, /Signal to spikes pipeline/, 'raster panel title should describe the pipeline');
+  assert.match(html, /Recorded Signal \(24-neuron population\) -> 10 Summary Features -> Rate-Encoded Input Spikes -> SNN Hidden Raster/, 'pipeline strip should show all four stages');
+  assert.match(html, /id="encodedRasterPlot"/, 'encoded raster plot container should exist');
+  assert.match(html, /raster-grid-three/, 'three-column raster grid should exist');
+  assert.match(js, /Recorded Synthetic Signal \(24-neuron population\)/, 'left raster should be labeled as recorded signal');
+  assert.match(js, /Rate-Encoded Input Spikes/, 'encoded raster should be labeled');
+  assert.match(js, /SNN Hidden Raster/, 'hidden raster should be labeled');
+  assert.match(js, /output\.encoded\.signal/, 'encoded signal from forwardSNN should be displayed');
+  assert.equal(js.includes("title: 'Synthetic input spike train'"), false, 'misleading input spike train label should be gone');
+});
+
+test('FIX 2: preset effective conductance is displayed next to slider readouts', () => {
+  const js = readFileSync(join(root, 'app.js'), 'utf8');
+  assert.match(js, /effectiveGNa/, 'effective gNa should be computed');
+  assert.match(js, /effectiveGK/, 'effective gK should be computed');
+  assert.match(js, /set -> .* effective/, 'readout should show set -> effective pattern');
+  assert.match(js, /% Na\+ \$\{direction\}/, 'Na+ block percentage should be shown');
+  assert.match(js, /% K\+ \$\{direction\}/, 'K+ block percentage should be shown');
+  assert.match(js, /88% of Na\+ channels/, 'guided demo should state 88% block');
+});
+
+test('FIX 2: HH preset labels state the exact block percentage', () => {
+  assert.match(HH_PRESETS.ttx.label, /88% Na\+ block/);
+  assert.match(HH_PRESETS.tea.label, /65% K\+ block/);
+  assert.match(HH_PRESETS.hyperexcitable.label, /22% more Na\+, 18% less K\+/);
+  assert.equal(HH_PRESETS.ttx.naFactor, 0.12);
+  assert.equal(HH_PRESETS.tea.kFactor, 0.35);
+});
+
+test('FIX 3: feature attribution evaluates across all 32 test samples from all 4 classes', () => {
+  const js = readFileSync(join(root, 'app.js'), 'utf8');
+  assert.equal(js.includes('dataset.test.slice(0, 8)'), false, 'should not slice to first 8 samples');
+  assert.match(js, /featureAttribution\(appState\.snn, dataset\.test,/, 'SNN attribution should use full test set');
+  assert.match(js, /featureAttribution\(appState\.mlp, dataset\.test,/, 'ANN attribution should use full test set');
+  assert.match(js, /Across all 32 test samples \(4 classes\)/, 'label should state full coverage');
+
+  const html = readFileSync(join(root, 'index.html'), 'utf8');
+  assert.match(html, /Across all 32 test samples \(4 classes\)/, 'HTML meta should state full coverage');
+
+  const attribution = featureAttribution(snn, dataset.test, 'snn');
+  assert.equal(attribution.length, FEATURE_NAMES.length);
+  const classes = new Set(dataset.test.map((s) => s.classIndex));
+  assert.equal(classes.size, 4, 'test set should contain all 4 classes');
+  assert.equal(dataset.test.length, 32, 'test set should have 32 samples');
+});
+
+test('FIX 4: MAC energy constant is 4.6 pJ citing Horowitz ISSCC 2014', () => {
+  assert.equal(NEUROAI_CONSTANTS.macPicojoules, 4.6);
+  assert.equal(NEUROAI_CONSTANTS.sopPicojoules, 0.9);
+  const { formula } = compareEnergy(snn, mlp, dataset.test);
+  assert.match(formula, /4\.6 pJ/);
+  assert.match(formula, /Horowitz/);
+  assert.match(formula, /ISSCC 2014/);
+  assert.match(formula, /45nm/);
+  const description = describeEnergy(compareEnergy(snn, mlp, dataset.test));
+  assert.match(description, /Horowitz ISSCC 2014/);
+  assert.match(description, /3\.7 pJ FP32 multiply \+ 0\.9 pJ FP32 add/);
+});
+
+test('FIX 4: Q10 slider is relabeled as rate multiplier', () => {
+  const html = readFileSync(join(root, 'index.html'), 'utf8');
+  const js = readFileSync(join(root, 'app.js'), 'utf8');
+  assert.match(html, /Rate multiplier/, 'HTML label should say Rate multiplier');
+  assert.equal(/Temperature factor/.test(html), false, 'old Temperature factor label should be gone');
+  assert.equal(/Q10<\/output>/.test(html), false, 'old Q10 output label should be gone');
+  assert.match(js, /x rate/, 'JS readout should show rate multiplier');
+  assert.equal(js.includes(' Q10`'), false, 'old Q10 suffix should be gone from JS');
+});
+
+test('FIX 4: energy formula text in HTML and JS uses 4.6 pJ', () => {
+  const html = readFileSync(join(root, 'index.html'), 'utf8');
+  const js = readFileSync(join(root, 'app.js'), 'utf8');
+  assert.match(html, /MACs x 4\.6 \(Horowitz ISSCC 2014\)/);
+  assert.match(js, /MACs x 4\.6 \(Horowitz ISSCC 2014\)/);
+  assert.equal(/MACs x 3\.7/.test(html), false, 'old 3.7 formula should be gone from HTML');
+  assert.equal(/MACs x 3\.7/.test(js), false, 'old 3.7 formula should be gone from JS');
+});
+
+test('docs sync: README and DEVPOST pack cite 4.6 pJ and Horowitz', () => {
+  for (const file of ['README.md', 'DEVPOST_SUBMISSION_PACK.md']) {
+    const text = readFileSync(join(root, file), 'utf8');
+    assert.match(text, /4\.6 pJ/, `${file} should mention 4.6 pJ`);
+    assert.match(text, /Horowitz/, `${file} should cite Horowitz`);
+    assert.match(text, /ISSCC 2014/, `${file} should cite ISSCC 2014`);
+    assert.equal(/3\.7 pJ for a multiply-accumulate/.test(text), false, `${file} should not have old 3.7 MAC cost`);
+  }
+});
+
+test('docs sync: README describes rate multiplier not Q10 temperature factor', () => {
+  const readme = readFileSync(join(root, 'README.md'), 'utf8');
+  assert.match(readme, /rate multiplier/, 'README should say rate multiplier');
+  assert.equal(/Q10 temperature factor/.test(readme), false, 'README should not say Q10 temperature factor');
 });

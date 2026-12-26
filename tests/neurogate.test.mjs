@@ -1630,10 +1630,10 @@ test('AUDIT FIX 5: 30 dB baseline is labeled near-clean, not simply Clean', () =
   assert.equal(js.includes("['ANN clean accuracy'"), false, 'old report label should be gone');
 });
 
-test('AUDIT FIX 6: service worker cache is bumped to neurogate-v7 with scoped cleanup preserved', () => {
+test('AUDIT FIX 6: service worker cache is bumped to neurogate-v8 with scoped cleanup preserved', () => {
   const sw = readFileSync(join(root, 'sw.js'), 'utf8');
-  assert.match(sw, /const CACHE_VERSION = 'neurogate-v7';/, 'cache version should be neurogate-v7');
-  assert.equal(/neurogate-v6/.test(sw), false, 'old neurogate-v6 cache name should be gone');
+  assert.match(sw, /const CACHE_VERSION = 'neurogate-v8';/, 'cache version should be neurogate-v8');
+  assert.equal(/neurogate-v7/.test(sw), false, 'old neurogate-v7 cache name should be gone');
   assert.match(sw, /const CACHE_PREFIX = 'neurogate-';/, 'cache prefix scoping should be preserved');
   assert.match(sw, /key\.startsWith\(CACHE_PREFIX\) && key !== CACHE_VERSION/, 'scoped cleanup of old neurogate caches should be preserved');
 });
@@ -1647,6 +1647,36 @@ test('AUDIT FIX 7: service worker caches only the app shell and falls back to in
   assert.match(sw, /APP_SHELL_PATHS\.has\(url\.pathname\)/, 'runtime caching should be restricted to app shell paths');
   assert.match(sw, /caches\.open\(CACHE_VERSION\)/, 'cache lookups should be scoped to the current cache version');
   assert.equal(/caches\.match\(/.test(sw), false, 'the unscoped global caches.match should be gone');
+});
+
+test('SW lifecycle: skipWaiting and clients.claim run inside waitUntil, cache.put is awaited, app-shell match ignores search', () => {
+  const sw = readFileSync(join(root, 'sw.js'), 'utf8');
+
+  // Cache version is neurogate-v8.
+  assert.match(sw, /const CACHE_VERSION = 'neurogate-v8';/);
+
+  // skipWaiting is chained inside install's event.waitUntil, never called bare.
+  const installBlock = sw.slice(sw.indexOf("addEventListener('install'"), sw.indexOf("addEventListener('activate'"));
+  assert.match(installBlock, /event\.waitUntil\([\s\S]*?self\.skipWaiting\(\)[\s\S]*?\);/, 'skipWaiting must be inside install waitUntil');
+  assert.equal(/^\s*self\.skipWaiting\(\);?\s*$/m.test(installBlock), false, 'skipWaiting must not be a bare statement outside waitUntil');
+
+  // clients.claim is chained inside activate's event.waitUntil, never called bare.
+  const activateBlock = sw.slice(sw.indexOf("addEventListener('activate'"), sw.indexOf("addEventListener('fetch'"));
+  assert.match(activateBlock, /event\.waitUntil\([\s\S]*?self\.clients\.claim\(\)[\s\S]*?\);/, 'clients.claim must be inside activate waitUntil');
+  assert.equal(/^\s*self\.clients\.claim\(\);?\s*$/m.test(activateBlock), false, 'clients.claim must not be a bare statement outside waitUntil');
+
+  // Zero origin-wide caches.match() calls; every match goes through a scoped cache object.
+  assert.equal(/[^.]caches\.match\(/.test(sw), false, 'no bare caches.match( allowed');
+  assert.equal(/(?<!cache\.)caches\.match\(/.test(sw), false, 'no global caches.match( allowed');
+
+  // Both navigation and app-shell cache.match calls use ignoreSearch: true.
+  const matchCalls = sw.match(/cache\.match\(event\.request[,)]/g) || [];
+  assert.ok(matchCalls.length >= 2, 'both navigation and app-shell branches match event.request');
+  assert.match(sw, /cache\.match\(event\.request, \{ ignoreSearch: true \}\)/, 'app-shell match must ignoreSearch');
+
+  // cache.put is awaited inside the respondWith chain, never fire-and-forget.
+  assert.equal(/cache\.put\(event\.request, copy\);(?!\s*\.then)/.test(sw), false, 'cache.put must not be fire-and-forget');
+  assert.match(sw, /return cache\.put\(event\.request, copy\)\.then\(\(\) => response\);/, 'cache.put must be awaited and return the response');
 });
 
 test('AUDIT FIX 8: phone breakpoint raises every interactive control to a 44px touch target', () => {

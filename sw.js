@@ -1,4 +1,4 @@
-const CACHE_VERSION = 'neurogate-v7';
+const CACHE_VERSION = 'neurogate-v8';
 const CACHE_PREFIX = 'neurogate-';
 const APP_SHELL = [
   './',
@@ -19,20 +19,22 @@ const APP_SHELL_PATHS = new Set(
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(CACHE_VERSION).then((cache) => cache.addAll(APP_SHELL))
+    caches.open(CACHE_VERSION)
+      .then((cache) => cache.addAll(APP_SHELL))
+      .then(() => self.skipWaiting())
   );
-  self.skipWaiting();
 });
 
 self.addEventListener('activate', (event) => {
   event.waitUntil(
-    caches.keys().then((keys) => Promise.all(
-      keys
-        .filter((key) => key.startsWith(CACHE_PREFIX) && key !== CACHE_VERSION)
-        .map((key) => caches.delete(key))
-    ))
+    caches.keys()
+      .then((keys) => Promise.all(
+        keys
+          .filter((key) => key.startsWith(CACHE_PREFIX) && key !== CACHE_VERSION)
+          .map((key) => caches.delete(key))
+      ))
+      .then(() => self.clients.claim())
   );
-  self.clients.claim();
 });
 
 self.addEventListener('fetch', (event) => {
@@ -57,13 +59,12 @@ self.addEventListener('fetch', (event) => {
   if (url.origin !== self.location.origin || !APP_SHELL_PATHS.has(url.pathname)) return;
   event.respondWith(
     caches.open(CACHE_VERSION).then((cache) =>
-      cache.match(event.request).then((cached) => {
+      cache.match(event.request, { ignoreSearch: true }).then((cached) => {
         if (cached) return cached;
         return fetch(event.request).then((response) => {
           if (!response.ok) return response;
           const copy = response.clone();
-          cache.put(event.request, copy);
-          return response;
+          return cache.put(event.request, copy).then(() => response);
         });
       })
     )

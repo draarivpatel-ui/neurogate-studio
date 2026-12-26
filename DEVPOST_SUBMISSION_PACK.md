@@ -12,6 +12,14 @@ An offline neuroscience and AI lab linking real neuron equations, spiking networ
 
 https://aariv.xyz/neurogate-studio/
 
+## Demo Video
+
+https://youtu.be/eBc9BasYj8Q
+
+## Repository
+
+https://github.com/draarivpatel-ui/neurogate-studio
+
 ## Inspiration
 
 NeuroAI often appears as two separate stories. In one story, neurons are beautiful electrochemical systems governed by conductances and spikes. In the other, artificial neural networks are matrix multiplications trained on data. NeuroGate Studio was designed to connect those stories in one interactive place. The project asks a direct question. What happens when the spike is treated both as a biological event and as a computational primitive?
@@ -72,7 +80,7 @@ The lesion experiments make another lesson visible. High clean accuracy can hide
 
 ## Honest AI Tools and Authorship Disclosure
 
-Devin SWE-2.1 in T3 Code generated the implementation, deterministic tests, documentation, visual interface, and this submission text under human direction. Claude Opus 5.5 in T3 Code later revised the noise test, the energy wording, the guided demo, the tests, and the documentation. The generated behavior was checked through the deterministic Node test suite, and browser rendering was checked manually in the browser. No output is presented as a human clinical or experimental result. This disclosure is included in the application, the README, and the exported JSON lab report.
+This project was built with AI coding assistance under human direction. An AI coding agent generated the implementation, deterministic tests, documentation, visual interface, and this submission text, and later revised the noise test, the energy wording, the guided demo, the tests, and the documentation. The author reviewed and verified all changes. The generated behavior was checked through the deterministic Node test suite, and browser rendering was checked manually in the browser. No output is presented as a human clinical or experimental result. This disclosure is included in the application, the README, and the exported JSON lab report.
 
 ## Educational and Non-Medical Boundary
 

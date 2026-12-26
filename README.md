@@ -6,6 +6,10 @@ The application is educational. Every waveform and spike train is synthetic, gen
 
 Try it live at https://aariv.xyz/neurogate-studio/
 
+Demo video: https://youtu.be/eBc9BasYj8Q
+
+Repository: https://github.com/draarivpatel-ui/neurogate-studio
+
 ## Potential Impact
 
 NeuroGate Studio is designed for AP Biology and introductory neuroscience classrooms that do not have a wet-lab patch-clamp rig. Recording a real neuron takes specialized equipment, live tissue, and training. Here a student can block sodium channels and see the action potential disappear in a browser, with no account and no install.
@@ -148,7 +152,7 @@ Each result is the mean over five fixed noise seeds on 32 held-out samples. The 
 | 0 dB | 84.4% (78.1 to 90.6) | 96.9% (93.8 to 100.0) | ANN 5, SNN 0 |
 | -5 dB | 60.0% (50.0 to 68.8) | 75.0% (68.8 to 84.4) | ANN 4, SNN 0, tied 1 |
 
-The ordinary network is more robust here at both 0 dB and -5 dB. The order at -5 dB depends on the assumed background rate. At 10 Hz the means are 54.4% for the SNN and 57.5% for the ANN, and at 12 Hz they are 59.4% and 46.9%. The seeds vary the noise only. They do not retrain the networks, so this is not evidence about spiking networks in general.
+This honest negative result is the point of the instrument. You can test neuromorphic trade-offs directly in the browser with visible assumptions instead of taking hype on faith. Under the stated conditions the ordinary network is more robust at both 0 dB and -5 dB, while the spiking network uses roughly 2.85 times lower estimated synaptic energy under the Horowitz FP32 assumptions. The order at -5 dB depends on the assumed background rate. At 10 Hz the means are 54.4% for the SNN and 57.5% for the ANN, and at 12 Hz they are 59.4% and 46.9%. The seeds vary the noise only. They do not retrain the networks, so this is not evidence about spiking networks in general. Change the background rate, the encoding, or the energy constants and the conclusion changes. That falsifiability is the feature.
 
 The lesion sandbox silences a selected fraction of hidden neurons in both models. Random lesions use fixed base seed 51 with derived per-model seeds (SNN = 51 + 101 = 152, ANN = 51 + 202 = 253) and are reproducible; the curve is one deterministic lesion ordering rather than a confidence interval. Top-active lesions rank neurons by mean activity on the training data. The spike raster, accuracy table, lesion curve, and zero-ablation feature-sensitivity bars update from the same lesion state.
 
@@ -158,7 +162,7 @@ Control settings are saved locally in `localStorage`. The bookmark action writes
 
 ## Honest AI disclosure
 
-Devin SWE-2.1 in T3 Code generated the implementation, tests, documentation, and submission text under human direction. Claude Opus 5.5 in T3 Code later revised the noise test, the energy wording, the guided demo, the tests, and the documentation. The project behavior is not left as an unsupported model claim. The deterministic `node --test` suite checks the physics, learning, energy arithmetic, and hygiene claims that can be verified in Node. Browser rendering and interaction are verified manually in the browser; the Node suite does not measure live browser behavior.
+This project was built with AI coding assistance under human direction. An AI coding agent generated the implementation, tests, documentation, and submission text, and later revised the noise test, energy wording, guided demo, tests, and documentation. The author reviewed and verified all changes. The project behavior is not left as an unsupported model claim. The deterministic `node --test` suite checks the physics, learning, energy arithmetic, and hygiene claims that can be verified in Node. Browser rendering and interaction are verified manually in the browser; the Node suite does not measure live browser behavior.
 
 ## Safety and scientific limitations
 

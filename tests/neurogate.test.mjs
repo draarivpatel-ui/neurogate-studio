@@ -1203,7 +1203,7 @@ test('educational and non-medical boundary is prominent in the HTML', () => {
 test('honest AI disclosure is present in the browser application', () => {
   const html = readFileSync(join(root, 'index.html'), 'utf8');
   assert.match(html, /Honest AI disclosure/);
-  assert.match(html, /Devin SWE-2\.1 in T3 Code/);
+  assert.match(html, /AI coding assistance under human direction/);
 });
 
 test('HTML includes semantic accessibility landmarks', () => {
@@ -1250,8 +1250,10 @@ test('documents cover impact, the live demo, AI disclosure, and contain no em or
     const text = readFileSync(join(root, file), 'utf8');
     assert.match(text, /^## Potential Impact$/m);
     assert.ok(text.includes('https://aariv.xyz/neurogate-studio/'));
-    assert.match(text, /Devin SWE-2\.1/);
-    assert.match(text, /Claude Opus 5\.5/);
+    assert.ok(text.includes('https://youtu.be/eBc9BasYj8Q'));
+    assert.ok(text.includes('https://github.com/draarivpatel-ui/neurogate-studio'));
+    assert.match(text, /AI coding assistance under human direction/);
+    assert.equal(/Devin|Claude|Opus|SWE-2/.test(text), false, `${file} contains a model name`);
     assert.equal(/[\u2013\u2014]/.test(text), false, `${file} contains a dash`);
   }
 });

@@ -315,9 +315,10 @@ export function extractFeatures(waveform, spikeTrain, meta = {}) {
   const betaBase = averageAcrossChannels(waveform, (s) => windowPower(s, fs, 18, 24, 0.2, 1.2));
   const betaPost = averageAcrossChannels(waveform, (s) => windowPower(s, fs, 18, 24, 1.58, Math.min(duration, 1.98)));
   const half = Math.max(1, Math.floor(waveform.length / 2));
-  const frontPower = mean(waveform.slice(0, half).map((s) => dftBandPower(s, fs, 9, 11)));
-  const backPower = mean(waveform.slice(half).map((s) => dftBandPower(s, fs, 9, 11)));
-  const channelAsymmetry = Math.abs(frontPower - backPower) / (frontPower + backPower + 1e-12);
+  // Channel-group asymmetry: split the channel axis (not the time axis) into lower and upper index groups.
+  const lowerChannelGroupPower = mean(waveform.slice(0, half).map((s) => dftBandPower(s, fs, 9, 11)));
+  const upperChannelGroupPower = mean(waveform.slice(half).map((s) => dftBandPower(s, fs, 9, 11)));
+  const channelAsymmetry = Math.abs(lowerChannelGroupPower - upperChannelGroupPower) / (lowerChannelGroupPower + upperChannelGroupPower + 1e-12);
   const neurons = spikeTrain.length;
   const bins = spikeTrain[0] ? spikeTrain[0].length : 1;
   let totalSpikes = 0;

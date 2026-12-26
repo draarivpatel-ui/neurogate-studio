@@ -937,9 +937,14 @@ function pause(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+function setDemoBarOpen(open) {
+  dom.demoBar.hidden = !open;
+  document.body.classList.toggle('demo-bar-open', open);
+}
+
 function showDemoStep(message, target) {
   dom.demoText.textContent = message;
-  dom.demoBar.hidden = false;
+  setDemoBarOpen(true);
   dom.demoClose.hidden = true;
   announce(message);
   if (target) target.scrollIntoView({ block: 'start' });
@@ -983,7 +988,7 @@ async function runGuidedDemo() {
     showDemoStep('Step 2 of 3. Training a spiking network and an ordinary network on the same signals.', dom.lossPlot.closest('.panel'));
     await trainBothModels();
     const results = appState.results;
-    showDemoStep(`Step 2 of 3. On clean held-out signals the SNN scores ${formatPercent(results.cleanSnn.accuracy)} and the ANN scores ${formatPercent(results.cleanAnn.accuracy)}.`);
+    showDemoStep(`Step 2 of 3. On near-clean (30 dB) held-out signals the SNN scores ${formatPercent(results.cleanSnn.accuracy)} and the ANN scores ${formatPercent(results.cleanAnn.accuracy)}.`);
     await pause(2400);
 
     const zeroDb = results.noiseCurve.find((row) => row.snrDb === 0);
@@ -1129,7 +1134,7 @@ function updateDecoderReadouts() {
     ariaTitle: 'Lesion accuracy curve',
     height: 165
   });
-  // Energy, noise, and clean accuracy are baseline (unlesioned) measurements; say so while a lesion is active.
+  // Energy, noise, and near-clean (30 dB) accuracy are baseline (unlesioned) measurements; say so while a lesion is active.
   dom.lesionBaselineNote.hidden = !lesionActive;
   renderConfusionMatrix(dom.snnConfusion, r.cleanSnn.confusion, 'LIF-SNN');
   renderConfusionMatrix(dom.annConfusion, r.cleanAnn.confusion, 'MLP-ANN');
@@ -1249,8 +1254,8 @@ function renderReport() {
     blocks.push({
       title: 'Decoder checkpoint',
       rows: [
-        ['SNN clean accuracy', formatPercent(r.cleanSnn.accuracy, 2)],
-        ['ANN clean accuracy', formatPercent(r.cleanAnn.accuracy, 2)],
+        ['SNN near-clean (30 dB) accuracy', formatPercent(r.cleanSnn.accuracy, 2)],
+        ['ANN near-clean (30 dB) accuracy', formatPercent(r.cleanAnn.accuracy, 2)],
         ['SNN lesion accuracy', formatPercent(r.lesionSnn.accuracy, 2)],
         ['ANN lesion accuracy', formatPercent(r.lesionAnn.accuracy, 2)],
         ['SNN operations per sample', `${r.energy.snn.meanSops.toFixed(1)} sparse SOPs`],
@@ -1559,7 +1564,7 @@ function wireEvents() {
   dom.trainBoth.addEventListener('click', trainBothModels);
   dom.runDemo.addEventListener('click', runGuidedDemo);
   dom.demoClose.addEventListener('click', () => {
-    dom.demoBar.hidden = true;
+    setDemoBarOpen(false);
     dom.runDemo.focus({ preventScroll: true });
   });
   dom.resetDecoder.addEventListener('click', resetDecoder);

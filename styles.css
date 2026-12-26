@@ -330,6 +330,10 @@ p {
   font-weight: 650;
 }
 
+body.demo-bar-open main {
+  padding-bottom: 112px;
+}
+
 .boundary strong {
   color: var(--warning);
 }

@@ -230,6 +230,11 @@ export function izhikevichDerivatives(state, params) {
   };
 }
 
+// Methodological note: this bench uses deterministic fine-step RK4 (default dt = 0.025 ms) with a
+// post-step v >= 30 mV reset for smooth sub-threshold integration, rather than Izhikevich's original
+// 0.5 to 1 ms forward Euler loop. The finer RK4 step keeps the sub-threshold trajectory smooth and
+// spike times stable across timesteps; the canonical (a, b, c, d) parameters and the reset rule
+// (v := c, u := u + d when v reaches 30) are unchanged from the published model.
 export function rk4StepIzhikevich(state, dt, params) {
   const d = (s) => izhikevichDerivatives(s, params);
   const k1 = d(state);

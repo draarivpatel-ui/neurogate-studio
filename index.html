@@ -34,7 +34,7 @@
 
   <main id="main" tabindex="-1">
     <div class="shell hero-band">
-      <p class="hero-headline">Spiking neurons compute with sparse event-driven accumulations (SOPs at 0.9 pJ each) instead of dense multiply-accumulates (MACs at 4.6 pJ each), modeling roughly 5x lower energy per operation in this idealized FP32 estimate.</p>
+      <p class="hero-headline">Spiking neurons compute with sparse event-driven accumulations (SOPs at 0.9 pJ each) instead of dense multiply-accumulates (MACs at 4.6 pJ each). In the default run the SNN fires 1.79x more total operations yet nets 2.85x lower modeled FP32 energy, while the ANN holds higher accuracy under noise.</p>
     </div>
     <div class="shell start-row">
       <button type="button" id="runDemo" class="button primary demo-button">Show me</button>
@@ -292,7 +292,7 @@
             <div class="accuracy-table-wrap">
               <table class="metric-table">
                 <caption>Held-out test accuracy</caption>
-                <thead><tr><th scope="col">Model</th><th scope="col">Clean</th><th scope="col">Current lesion</th></tr></thead>
+                <thead><tr><th scope="col">Model</th><th scope="col">Near-clean (30 dB)</th><th scope="col">Current lesion</th></tr></thead>
                 <tbody>
                   <tr><th scope="row">LIF-SNN</th><td id="snnAccuracy">not trained</td><td id="snnLesionAccuracy">not trained</td></tr>
                   <tr><th scope="row">MLP-ANN</th><td id="annAccuracy">not trained</td><td id="annLesionAccuracy">not trained</td></tr>
@@ -305,7 +305,7 @@
               <div><dt>Idealized energy ratio (ANN / SNN)</dt><dd id="energyRatio">not trained</dd></div>
             </dl>
             <p id="energyFormula" class="formula-note">An idealized FP32 event-driven hardware estimate (Horowitz, ISSCC 2014 Table 1.1: 45 nm FP32 multiply 3.7 pJ + add 0.9 pJ = 4.6 pJ MAC; 0.9 pJ accumulate SOP), not the energy of this dense FP64 browser implementation. ANN pJ = MACs x 4.6. SNN pJ = SOPs x 0.9. Encoding, leak, readout, and memory/data-movement costs omitted.</p>
-            <p id="lesionBaselineNote" class="formula-note" hidden>Energy, noise, and clean accuracy values are baseline measurements with no lesion applied. Only the current-lesion column and the warning marker on the lesion curve reflect the active lesion.</p>
+            <p id="lesionBaselineNote" class="formula-note" hidden>Energy, noise, and near-clean (30 dB) accuracy values are baseline measurements with no lesion applied. Only the current-lesion column and the warning marker on the lesion curve reflect the active lesion.</p>
           </div>
           <section id="noiseTest" class="result-block" aria-labelledby="noiseTestTitle">
             <h3 id="noiseTestTitle">Noise test</h3>

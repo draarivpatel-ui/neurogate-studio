@@ -46,7 +46,7 @@ cd neurogate-studio
 node --test
 ```
 
-The suite contains 143 deterministic tests. There are no runtime dependencies, no development dependencies, no package install step, and no build step. The browser and Node import the exact same ES modules. `npm run check` additionally validates JavaScript syntax, DOM id references, and CSS token definitions with zero dependencies.
+The suite contains 149 deterministic tests. There are no runtime dependencies, no development dependencies, no package install step, and no build step. The browser and Node import the exact same ES modules. `npm run check` additionally validates JavaScript syntax, DOM id references, and CSS token definitions with zero dependencies.
 
 ## Architecture
 
@@ -91,6 +91,8 @@ if v reaches 30, v is reset to c and u is increased by d
 ```
 
 Five canonical parameter sets are included: Regular Spiking, Fast Spiking, Intrinsically Bursting, Chattering, and Low-Threshold Spiking. The interface compares firing rate across the regimes.
+
+The integrator uses deterministic fine-step RK4 (default `dt = 0.025 ms`) with a post-step `v >= 30 mV` reset for smooth sub-threshold integration, rather than Izhikevich's original 0.5 to 1 ms forward Euler loop. The finer RK4 step keeps the sub-threshold trajectory smooth and spike times stable; the canonical `(a, b, c, d)` parameters and the reset rule are unchanged from the published model.
 
 ### Spike-timing-dependent plasticity
 

@@ -1555,3 +1555,69 @@ test('P1-1: README narrows the Izhikevich comparison claim to firing rate', () =
   assert.equal(/firing-pattern statistics/.test(readme), false, 'README should not claim firing-pattern statistics comparison');
   assert.match(readme, /compares firing rate across the regimes/);
 });
+
+// Regression tests for the NeuroAI tough-judge first-place audit fixes
+
+test('AUDIT FIX 1: hero headline states the honest default-run energy result, not a per-operation 5x claim', () => {
+  const html = readFileSync(join(root, 'index.html'), 'utf8');
+  assert.equal(/5x lower energy per operation/.test(html), false, 'misleading per-operation 5x framing should be gone');
+  assert.match(html, /1\.79x more total operations/, 'headline should state the true operation ratio');
+  assert.match(html, /2\.85x lower modeled FP32 energy/, 'headline should state the net modeled energy ratio');
+  assert.match(html, /ANN holds higher accuracy under noise/, 'headline should note the ANN noise advantage');
+  assert.equal(/[\u2013\u2014]/.test(html), false, 'index.html should contain no em or en dashes');
+});
+
+test('AUDIT FIX 2: Izhikevich RK4 integrator discloses the fine-step method vs the original forward Euler loop', () => {
+  const bio = readFileSync(join(root, 'src/biophysics.js'), 'utf8');
+  const readme = readFileSync(join(root, 'README.md'), 'utf8');
+  assert.match(bio, /fine-step RK4 \(default dt = 0\.025 ms\)/, 'code comment should name the fine-step RK4 method');
+  assert.match(bio, /post-step v >= 30 mV reset/, 'code comment should name the post-step reset');
+  assert.match(bio, /0\.5 to 1 ms forward Euler loop/, 'code comment should contrast with the original Euler loop');
+  assert.match(readme, /fine-step RK4 \(default `dt = 0\.025 ms`\)/, 'README should name the fine-step RK4 method');
+  assert.match(readme, /0\.5 to 1 ms forward Euler loop/, 'README should contrast with the original Euler loop');
+  // The integrator itself is unchanged: RK4 with post-step reset at v >= 30.
+  const sim = simulateIzhikevich('RS', { duration: 350, dt: 0.025 });
+  assert.ok(sim.spikeCount > 0, 'Izhikevich RS regime still spikes with the RK4 integrator');
+  assert.equal(sim.dt, 0.025);
+});
+
+test('AUDIT FIX 3: channel-group feature variables are named for channel slicing, not temporal slicing', () => {
+  const neuroai = readFileSync(join(root, 'src/neuroai.js'), 'utf8');
+  assert.equal(/frontPower/.test(neuroai), false, 'frontPower should be renamed');
+  assert.equal(/backPower/.test(neuroai), false, 'backPower should be renamed');
+  assert.match(neuroai, /lowerChannelGroupPower/, 'lower channel group variable should exist');
+  assert.match(neuroai, /upperChannelGroupPower/, 'upper channel group variable should exist');
+  assert.match(neuroai, /split the channel axis \(not the time axis\)/, 'comment should clarify channel-axis slicing');
+  // Numerical outputs are unchanged: feature extraction still returns 10 finite features.
+  const sample = generateSyntheticSample(0, 0);
+  assert.equal(sample.features.length, 10);
+  assert.ok(sample.features.every(Number.isFinite));
+});
+
+test('AUDIT FIX 4: demo bar toggles a body class that adds bottom padding so plots are never obscured', () => {
+  const js = readFileSync(join(root, 'app.js'), 'utf8');
+  const css = readFileSync(join(root, 'styles.css'), 'utf8');
+  assert.match(js, /document\.body\.classList\.toggle\('demo-bar-open', open\)/, 'app.js should toggle the demo-bar-open body class');
+  assert.match(js, /function setDemoBarOpen\(open\)/, 'app.js should define setDemoBarOpen');
+  assert.match(css, /body\.demo-bar-open main \{[\s\S]*?padding-bottom: 112px;/, 'styles.css should add bottom padding on main when the demo bar is open');
+});
+
+test('AUDIT FIX 5: 30 dB baseline is labeled near-clean, not simply Clean', () => {
+  const html = readFileSync(join(root, 'index.html'), 'utf8');
+  const js = readFileSync(join(root, 'app.js'), 'utf8');
+  assert.equal(/<th scope="col">Clean<\/th>/.test(html), false, 'bare Clean column header should be gone');
+  assert.match(html, /<th scope="col">Near-clean \(30 dB\)<\/th>/, 'column header should say Near-clean (30 dB)');
+  assert.match(html, /near-clean \(30 dB\) accuracy values are baseline measurements/, 'lesion baseline note should say near-clean (30 dB)');
+  assert.match(js, /SNN near-clean \(30 dB\) accuracy/, 'report label should say near-clean (30 dB)');
+  assert.match(js, /ANN near-clean \(30 dB\) accuracy/, 'report label should say near-clean (30 dB)');
+  assert.equal(js.includes("['SNN clean accuracy'"), false, 'old report label should be gone');
+  assert.equal(js.includes("['ANN clean accuracy'"), false, 'old report label should be gone');
+});
+
+test('AUDIT FIX 6: service worker cache is bumped to neurogate-v4 with scoped cleanup preserved', () => {
+  const sw = readFileSync(join(root, 'sw.js'), 'utf8');
+  assert.match(sw, /const CACHE_VERSION = 'neurogate-v4';/, 'cache version should be neurogate-v4');
+  assert.equal(/neurogate-v3/.test(sw), false, 'old neurogate-v3 cache name should be gone');
+  assert.match(sw, /const CACHE_PREFIX = 'neurogate-';/, 'cache prefix scoping should be preserved');
+  assert.match(sw, /key\.startsWith\(CACHE_PREFIX\) && key !== CACHE_VERSION/, 'scoped cleanup of old neurogate caches should be preserved');
+});

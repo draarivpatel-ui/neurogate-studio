@@ -52,7 +52,7 @@ The same modules run in the browser and under `node --test`. `src/biophysics.js`
 
 The SNN uses leaky integrate-and-fire hidden neurons over 24 simulation steps. Rate encoding uses a deterministic Bernoulli event stream, while latency encoding emits one early-or-late event per feature. Training optimizes the readout with deterministic cross-entropy; the hidden-layer update is a mean-field activity-gated heuristic, not surrogate-gradient backpropagation through time (BPTT) through discrete spikes.
 
-The test suite contains 149 deterministic tests. It verifies Hodgkin-Huxley resting potential, spike peak, undershoot, TTX blockade, RK4 convergence, Izhikevich regime differences, STDP causality and exponential decay, dataset reproducibility and separability, at least 85 percent held-out accuracy for both decoders, energy formula invariants, noise behavior, lesion monotonicity for the deterministic curve, accessibility landmarks, ASCII-clean source, and zero external asset or network references.
+The test suite contains 153 deterministic tests. It verifies Hodgkin-Huxley resting potential, spike peak, undershoot, TTX blockade, RK4 convergence, Izhikevich regime differences, STDP causality and exponential decay, dataset reproducibility and separability, at least 85 percent held-out accuracy for both decoders, energy formula invariants, noise behavior, lesion monotonicity for the deterministic curve, accessibility landmarks, ASCII-clean source, and zero external asset or network references.
 
 ## Challenges
 

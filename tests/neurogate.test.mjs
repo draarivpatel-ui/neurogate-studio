@@ -25,6 +25,7 @@ import {
   NEUROAI_CONSTANTS,
   SIGNAL_CLASSES,
   compareEnergy,
+  describeDemoResult,
   describeEnergy,
   describeNoiseRow,
   encodeLatency,
@@ -1137,7 +1138,7 @@ test('print rules keep a bench breakable, pair plots with readouts, and hold tab
   assert.deepEqual(orders(['#decoder article', '#liveComparison', '#noiseTest', '#lesionCurvePlot']), [1, 2, 3, 4, 5, 6, 7, 8], 'each decoder card has its own place');
 });
 
-test('warning and print accent colors meet AA contrast', () => {
+test('control, warning and print accent colors meet AA contrast', () => {
   const css = readFileSync(join(root, 'styles.css'), 'utf8');
   const channel = (hex, index) => parseInt(hex.slice(index, index + 2), 16) / 255;
   const linear = (value) => value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
@@ -1155,6 +1156,14 @@ test('warning and print accent colors meet AA contrast', () => {
   const token = (block, name) => block.match(new RegExp(`--${name}: (#[0-9a-fA-F]{6})`))[1];
   const rootBlock = css.match(/:root \{([\s\S]*?)\n\}/)[1];
   const darkBlock = css.match(/html\[data-theme="dark"] \{([\s\S]*?)\n\}/)[1];
+  for (const block of [rootBlock, darkBlock]) {
+    for (const surface of ['bg', 'surface']) {
+      for (const color of ['line-strong', 'accent', 'focus']) {
+        assert.ok(ratio(token(block, color), token(block, surface)) >= 3, `${color} on ${surface}`);
+      }
+    }
+    assert.ok(ratio(token(block, 'text'), token(block, 'surface-2')) >= 4.5);
+  }
   const lightRatio = ratio(token(rootBlock, 'warning'), token(rootBlock, 'bg'));
   const darkRatio = ratio(token(darkBlock, 'warning'), token(darkBlock, 'bg'));
   const printBlock = css.match(/@media print \{\s*:root,\s*html\[data-theme="dark"] \{([\s\S]*?)\n\s*\}/)[1];
@@ -1253,7 +1262,7 @@ test('documents cover impact, the live demo, AI disclosure, and contain no em or
     assert.ok(text.includes('https://youtu.be/eBc9BasYj8Q'));
     assert.ok(text.includes('https://github.com/draarivpatel-ui/neurogate-studio'));
     assert.match(text, /AI coding assistance under human direction/);
-    assert.equal(/Devin|Claude|Opus|SWE-2/.test(text), false, `${file} contains a model name`);
+    assert.equal(/[Dd]evin|[Cc]laude|[Oo]pus|[Ss][Ww][Ee]-2/.test(text), false, `${file} contains a model name`);
     assert.equal(/[\u2013\u2014]/.test(text), false, `${file} contains a dash`);
   }
 });
@@ -1271,7 +1280,7 @@ test('required project documents exist', () => {
   }
 });
 
-// Regression tests for the Opus judge audit fixes
+// Regression tests for the judge audit fixes
 
 test('FIX 1: raster panel shows the true signal-to-spikes pipeline with three stages', () => {
   const html = readFileSync(join(root, 'index.html'), 'utf8');
@@ -1594,11 +1603,11 @@ test('AUDIT FIX 3: channel-group feature variables are named for channel slicing
   assert.ok(sample.features.every(Number.isFinite));
 });
 
-test('AUDIT FIX 4: demo bar toggles a body class that adds bottom padding so plots are never obscured', () => {
+test('Only floating demo steps reserve space below the plots', () => {
   const js = readFileSync(join(root, 'app.js'), 'utf8');
   const css = readFileSync(join(root, 'styles.css'), 'utf8');
-  assert.match(js, /document\.body\.classList\.toggle\('demo-bar-open', open\)/, 'app.js should toggle the demo-bar-open body class');
-  assert.match(js, /function setDemoBarOpen\(open\)/, 'app.js should define setDemoBarOpen');
+  assert.match(js, /document\.body\.classList\.toggle\('demo-bar-open', open && !inline\)/, 'app.js should toggle the demo-bar-open body class');
+  assert.match(js, /function setDemoBarOpen\(open, inline = false\)/, 'app.js should define setDemoBarOpen');
   assert.match(css, /body\.demo-bar-open main \{[\s\S]*?padding-bottom: 112px;/, 'styles.css should add bottom padding on main when the demo bar is open');
 });
 
@@ -1614,10 +1623,49 @@ test('AUDIT FIX 5: 30 dB baseline is labeled near-clean, not simply Clean', () =
   assert.equal(js.includes("['ANN clean accuracy'"), false, 'old report label should be gone');
 });
 
-test('AUDIT FIX 6: service worker cache is bumped to neurogate-v4 with scoped cleanup preserved', () => {
+test('AUDIT FIX 6: service worker cache is bumped to neurogate-v5 with scoped cleanup preserved', () => {
   const sw = readFileSync(join(root, 'sw.js'), 'utf8');
-  assert.match(sw, /const CACHE_VERSION = 'neurogate-v4';/, 'cache version should be neurogate-v4');
-  assert.equal(/neurogate-v3/.test(sw), false, 'old neurogate-v3 cache name should be gone');
+  assert.match(sw, /const CACHE_VERSION = 'neurogate-v5';/, 'cache version should be neurogate-v5');
+  assert.equal(/neurogate-v4/.test(sw), false, 'old neurogate-v4 cache name should be gone');
   assert.match(sw, /const CACHE_PREFIX = 'neurogate-';/, 'cache prefix scoping should be preserved');
   assert.match(sw, /key\.startsWith\(CACHE_PREFIX\) && key !== CACHE_VERSION/, 'scoped cleanup of old neurogate caches should be preserved');
+});
+
+test('demo compares measured noise accuracy with the separately labeled near-clean energy estimate', () => {
+  const [row] = evaluateNoiseSweep(snn, mlp, dataset.test, [0]);
+  const summary = describeDemoResult(row, energy);
+  assert.match(summary, /At 0 dB, mean accuracy is 84\.4% for the SNN and 96\.9% for the ANN/);
+  assert.match(summary, /Estimated FP32 energy at 30 dB \(ANN \/ SNN\) is 2\.85x/);
+  const changed = describeDemoResult({ snrDb: -5, snnAccuracy: 0.75, annAccuracy: 0.625 }, { efficiencyRatio: 1.53 });
+  assert.match(changed, /-5 dB.*75\.0% for the SNN and 62\.5% for the ANN.*1\.53x/);
+});
+
+test('guided noise results precede the method and keep keyboard focus at the evidence', () => {
+  const html = readFileSync(join(root, 'index.html'), 'utf8');
+  const js = readFileSync(join(root, 'app.js'), 'utf8');
+  const css = readFileSync(join(root, 'styles.css'), 'utf8');
+  assert.match(html, /id="noiseTestTitle" tabindex="-1">Noise test<\/h3>\s*<div id="demoBar"/);
+  assert.match(js, /setDemoBarOpen\(true, target === dom\.noiseTest\)/);
+  assert.match(css, /\.demo-bar\.inline-result\s*\{[^}]*position: static/);
+  assert.match(html, /id="noiseSweepPlot"[^>]*><\/div>\s*<div id="noiseResult"><\/div>\s*<p [^>]*id="noiseMethod"/);
+  assert.match(js, /table\.setAttribute\('aria-describedby', 'noiseMethod'\)/);
+  assert.match(js, /caption\.textContent = `Mean and range over \$\{rows\[0\]\.runs\.length\} noise seeds\.`/);
+  assert.match(js, /dom\.noiseTestTitle\.focus\(\{ preventScroll: true \}\)/);
+});
+
+test('raster titles can wrap outside the clipped SVG without losing the accessible name', () => {
+  const js = readFileSync(join(root, 'app.js'), 'utf8');
+  const raster = js.slice(js.indexOf('function renderRaster('), js.indexOf('function transpose('));
+  assert.match(raster, /appendSvgTitle\(svg, accessibilityLabel\)/);
+  assert.match(raster, /title\.className = 'raster-title'/);
+  assert.match(raster, /container\.appendChild\(title\)/);
+  assert.doesNotMatch(raster, /svg\.appendChild\(title\)/);
+});
+
+test('slider tracks use the tested control border color across rendering engines', () => {
+  const css = readFileSync(join(root, 'styles.css'), 'utf8');
+  for (const track of ['::-webkit-slider-runnable-track', '::-moz-range-track']) {
+    const rule = css.slice(css.indexOf(track)).split('}')[0];
+    assert.match(rule, /background: var\(--line-strong\)/);
+  }
 });

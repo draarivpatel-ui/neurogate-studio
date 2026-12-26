@@ -17,6 +17,7 @@ import {
   NEUROAI_CONSTANTS,
   SIGNAL_CLASSES,
   compareEnergy,
+  describeDemoResult,
   describeEnergy,
   describeNoiseRow,
   evaluateClassifier,
@@ -76,6 +77,7 @@ const dom = {
   biophysics: $('biophysics'),
   decoder: $('decoder'),
   noiseTest: $('noiseTest'),
+  noiseTestTitle: $('noiseTestTitle'),
   noiseResult: $('noiseResult'),
   energyFormula: $('energyFormula'),
   lesionBaselineNote: $('lesionBaselineNote'),
@@ -260,7 +262,7 @@ function measuredPlotWidth(container, fallback) {
   const style = getComputedStyle(container);
   const horizontalPadding = parseFloat(style.paddingLeft || '0') + parseFloat(style.paddingRight || '0');
   const available = Math.floor(rect.width - horizontalPadding);
-  return available > 180 ? available : fallback;
+  return available > 0 ? available : fallback;
 }
 
 function renderLinePlot(container, seriesInput, options = {}) {
@@ -462,9 +464,9 @@ function renderRaster(container, matrix, options = {}) {
   const rows = matrix.length;
   const cols = rows ? matrix[0].length : 1;
   const width = options.width || measuredPlotWidth(container, 430);
-  const height = options.height || 190;
+  const height = options.height || 178;
   const padX = 35;
-  const padY = 24;
+  const padY = 12;
   const accessibilityLabel = options.ariaLabel || summarizeRaster(matrix, options);
   const svg = svgElement('svg', {
     viewBox: `0 0 ${width} ${height}`,
@@ -474,9 +476,12 @@ function renderRaster(container, matrix, options = {}) {
   appendSvgTitle(svg, accessibilityLabel);
   const cellW = (width - padX - 12) / Math.max(1, cols);
   const cellH = (height - padY - 18) / Math.max(1, rows);
-  const title = svgElement('text', { x: padX, y: 14, class: 'axis-text' });
+  // Let narrow columns wrap the visible title. The SVG already names the plot for readers.
+  const title = document.createElement('div');
+  title.className = 'raster-title';
+  title.setAttribute('aria-hidden', 'true');
   title.textContent = options.title || '';
-  svg.appendChild(title);
+  container.appendChild(title);
   for (let r = 0; r < rows; r += 1) {
     for (let c = 0; c < cols; c += 1) {
       if (!matrix[r][c]) continue;
@@ -494,7 +499,7 @@ function renderRaster(container, matrix, options = {}) {
   for (const row of matrix) for (const value of row) spikeTotal += value ? 1 : 0;
   if (spikeTotal === 0) {
     const empty = svgElement('text', { x: padX + (width - padX - 12) / 2, y: padY + (height - padY - 18) / 2, 'text-anchor': 'middle', class: 'axis-text' });
-    empty.textContent = options.emptyText || 'No spikes in this window';
+    empty.textContent = options.emptyText || 'No spikes';
     svg.appendChild(empty);
   }
   for (let r = 0; r < rows; r += Math.max(1, Math.ceil(rows / 5))) {
@@ -821,13 +826,13 @@ function renderDecoderPreview() {
     renderRaster(dom.encodedRasterPlot, Array.from({ length: NEUROAI_CONSTANTS.inputSize }, () => new Array(NEUROAI_CONSTANTS.snnTimeSteps).fill(0)), {
       title: `${encodingLabel(appState.decoder.encoding)} Input Spikes (waits for training)`,
       color: themeVar('--warning'),
-      emptyText: 'Train both models to see the encoded SNN input',
+      emptyText: 'Train both models',
       xLabel: 'simulation step (1 ms)'
     });
     renderRaster(dom.hiddenRasterPlot, Array.from({ length: NEUROAI_CONSTANTS.hiddenSize }, () => new Array(NEUROAI_CONSTANTS.snnTimeSteps).fill(0)), {
       title: 'SNN Hidden Raster (waits for training)',
       color: themeVar('--accent'),
-      emptyText: 'Train both models to activate the hidden raster',
+      emptyText: 'Train both models',
       xLabel: 'simulation step (1 ms)'
     });
   }
@@ -884,6 +889,7 @@ function updateBusyControls() {
 
 async function trainBothModels() {
   if (appState.training) return;
+  if (!appState.demoRunning) setDemoBarOpen(false);
   appState.training = true;
   updateBusyControls();
   try {
@@ -937,14 +943,15 @@ function pause(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-function setDemoBarOpen(open) {
+function setDemoBarOpen(open, inline = false) {
   dom.demoBar.hidden = !open;
-  document.body.classList.toggle('demo-bar-open', open);
+  dom.demoBar.classList.toggle('inline-result', inline);
+  document.body.classList.toggle('demo-bar-open', open && !inline);
 }
 
 function showDemoStep(message, target) {
   dom.demoText.textContent = message;
-  setDemoBarOpen(true);
+  setDemoBarOpen(true, target === dom.noiseTest);
   dom.demoClose.hidden = true;
   announce(message);
   if (target) target.scrollIntoView({ block: 'start' });
@@ -992,7 +999,7 @@ async function runGuidedDemo() {
     await pause(2400);
 
     const zeroDb = results.noiseCurve.find((row) => row.snrDb === 0);
-    showDemoStep(`Step 3 of 3. Both synthetic inputs now carry matched noise. ${describeNoiseRow(zeroDb)}`, dom.noiseTest);
+    showDemoStep(`Step 3 of 3. ${describeDemoResult(zeroDb, results.energy)}`, dom.noiseTest);
   } catch (error) {
     showDemoStep('The guided demo stopped because of an error. Reset the experiment and try again.');
     throw error;
@@ -1003,6 +1010,7 @@ async function runGuidedDemo() {
     appState.demoRunning = false;
     updateBusyControls();
     dom.demoClose.hidden = false;
+    if (document.activeElement === document.body) dom.demoClose.focus({ preventScroll: true });
   }
 }
 
@@ -1010,8 +1018,9 @@ function renderNoiseResult(rows) {
   clearNode(dom.noiseResult);
   const table = document.createElement('table');
   table.className = 'metric-table noise-table';
+  table.setAttribute('aria-describedby', 'noiseMethod');
   const caption = document.createElement('caption');
-  caption.textContent = `Mean and range over ${rows[0].runs.length} noise seeds. The waveform is labeled by SNR in dB; each spike bin is replaced with the matched corruption fraction 1 / (1 + 10^(SNR/10)) (50% at 0 dB).`;
+  caption.textContent = `Mean and range over ${rows[0].runs.length} noise seeds.`;
   table.appendChild(caption);
   const addRow = (parent, cells, headerRow) => {
     const tr = document.createElement('tr');
@@ -1504,6 +1513,7 @@ function resetBiophysics() {
 }
 
 function resetDecoder() {
+  setDemoBarOpen(false);
   appState.mlp = null;
   appState.snn = null;
   appState.results = null;
@@ -1565,7 +1575,8 @@ function wireEvents() {
   dom.runDemo.addEventListener('click', runGuidedDemo);
   dom.demoClose.addEventListener('click', () => {
     setDemoBarOpen(false);
-    dom.runDemo.focus({ preventScroll: true });
+    if (appState.results) dom.noiseTestTitle.focus({ preventScroll: true });
+    else dom.runDemo.focus();
   });
   dom.resetDecoder.addEventListener('click', resetDecoder);
   dom.recomputeReport.addEventListener('click', () => {

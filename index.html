@@ -308,10 +308,14 @@
             <p id="lesionBaselineNote" class="formula-note" hidden>Energy, noise, and near-clean (30 dB) accuracy values are baseline measurements with no lesion applied. Only the current-lesion column and the warning marker on the lesion curve reflect the active lesion.</p>
           </div>
           <section id="noiseTest" class="result-block" aria-labelledby="noiseTestTitle">
-            <h3 id="noiseTestTitle">Noise test</h3>
+            <h3 id="noiseTestTitle" tabindex="-1">Noise test</h3>
+            <div id="demoBar" class="demo-bar" role="group" aria-label="Guided demo" hidden>
+              <p id="demoText"></p>
+              <button type="button" id="demoClose" class="button secondary" hidden>Close</button>
+            </div>
             <div id="noiseSweepPlot" class="svg-plot mini"></div>
-            <p class="formula-note">The waveform is labeled by SNR in dB. The spike train uses the matched corruption fraction: each spike bin is replaced with probability 1 / (1 + 10^(SNR/10)) by background firing at 8 Hz (50% at 0 dB).</p>
             <div id="noiseResult"></div>
+            <p class="formula-note" id="noiseMethod">The waveform is labeled by SNR in dB. The spike train uses the matched corruption fraction: each spike bin is replaced with probability 1 / (1 + 10^(SNR/10)) by background firing at 8 Hz (50% at 0 dB).</p>
           </section>
           <div id="lesionCurvePlot" class="svg-plot mini"></div>
         </aside>
@@ -369,11 +373,6 @@
       <p>MIT license. Public Git identity draarivpatel-ui.</p>
     </div>
   </footer>
-
-  <div id="demoBar" class="demo-bar" role="group" aria-label="Guided demo" hidden>
-    <p id="demoText"></p>
-    <button type="button" id="demoClose" class="button secondary" hidden>Close</button>
-  </div>
 
   <script type="module" src="app.js"></script>
 </body>

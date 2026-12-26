@@ -46,7 +46,7 @@ cd neurogate-studio
 node --test
 ```
 
-The suite contains 149 deterministic tests. There are no runtime dependencies, no development dependencies, no package install step, and no build step. The browser and Node import the exact same ES modules. `npm run check` additionally validates JavaScript syntax, DOM id references, and CSS token definitions with zero dependencies.
+The suite contains 153 deterministic tests. There are no runtime dependencies, no development dependencies, no package install step, and no build step. The browser and Node import the exact same ES modules. `npm run check` additionally validates JavaScript syntax, DOM id references, and CSS token definitions with zero dependencies.
 
 ## Architecture
 

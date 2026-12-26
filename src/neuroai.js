@@ -958,6 +958,12 @@ export function noiseLeader(row) {
   return 'mixed';
 }
 
+export function describeDemoResult(row, energy) {
+  const snn = (row.snnAccuracy * 100).toFixed(1);
+  const ann = (row.annAccuracy * 100).toFixed(1);
+  return `At ${row.snrDb} dB, mean accuracy is ${snn}% for the SNN and ${ann}% for the ANN. Estimated FP32 energy at ${NEUROAI_CONSTANTS.cleanSnrDb} dB (ANN / SNN) is ${energy.efficiencyRatio.toFixed(2)}x.`;
+}
+
 export function describeNoiseRow(row) {
   const percent = (value) => `${(value * 100).toFixed(1)}%`;
   const total = row.runs.length;

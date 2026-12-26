@@ -20,6 +20,7 @@ import {
 } from '../src/biophysics.js';
 
 import {
+  ENERGY_ESTIMATE_DISCLOSURE,
   FEATURE_NAMES,
   NEUROAI_CONSTANTS,
   SIGNAL_CLASSES,
@@ -31,7 +32,6 @@ import {
   evaluateClassifier,
   evaluateLesionCurve,
   evaluateNoiseSweep,
-  featureAttribution,
   fitMinMaxNormalizer,
   generateDataset,
   generateNoisySample,
@@ -43,7 +43,8 @@ import {
   regenerateLike,
   selectLesionIndices,
   trainMLP,
-  trainSNN
+  trainSNN,
+  zeroAblationFeatureSensitivity
 } from '../src/neuroai.js';
 
 import {
@@ -75,6 +76,11 @@ import {
   summarizeStdpPairing
 } from '../src/plot_a11y.js';
 
+import {
+  findMissingDomIds,
+  findUndefinedCssTokens
+} from '../scripts/check.mjs';
+
 const root = fileURLToPath(new URL('..', import.meta.url));
 const dataset = generateDataset({ samplesPerClass: 24 });
 const mlp = trainMLP(dataset.train, { epochs: 420 });
@@ -86,6 +92,24 @@ const energy = compareEnergy(snn, mlp, dataset.test);
 function classMean(classIndex, featureIndex, rows = dataset.train) {
   const selected = rows.filter((sample) => sample.classIndex === classIndex);
   return selected.reduce((sum, sample) => sum + sample.features[featureIndex], 0) / selected.length;
+}
+
+// Width of the first spike above a voltage threshold, in ms. Used to measure repolarization speed.
+function firstSpikeWidthAboveMs(sim, threshold = 0) {
+  let start = null;
+  for (let i = 1; i < sim.voltage.length; i += 1) {
+    if (sim.voltage[i - 1] < threshold && sim.voltage[i] >= threshold) {
+      start = sim.time[i];
+      break;
+    }
+  }
+  if (start === null) return 0;
+  for (let i = 1; i < sim.voltage.length; i += 1) {
+    if (sim.time[i] > start && sim.voltage[i - 1] >= threshold && sim.voltage[i] < threshold) {
+      return sim.time[i] - start;
+    }
+  }
+  return 0;
 }
 
 test('HH resting potential stays near -65 mV with no injected current', () => {
@@ -119,16 +143,25 @@ test('TTX 88% sodium block eliminates spikes at the same drive', () => {
   assert.ok(sim.maxV < 0, `blocked peak ${sim.maxV}`);
 });
 
-test('TEA 65% potassium block alters repolarization while preserving excitability', () => {
-  const sim = simulateHH({ iExt: 10, ...HH_PRESETS.tea }, { duration: 90, dt: 0.01 });
-  assert.ok(sim.spikeCount > 0);
-  assert.ok(sim.maxV > 20);
+test('TEA 65% potassium block broadens the spike and delays repolarization while preserving excitability', () => {
+  const healthy = simulateHH({ iExt: 10, ...HH_PRESETS.healthy }, { duration: 90, dt: 0.01 });
+  const tea = simulateHH({ iExt: 10, ...HH_PRESETS.tea }, { duration: 90, dt: 0.01 });
+  assert.ok(tea.spikeCount > 0);
+  assert.ok(tea.maxV > 20);
+  const healthyWidth = firstSpikeWidthAboveMs(healthy, 0);
+  const teaWidth = firstSpikeWidthAboveMs(tea, 0);
+  assert.ok(healthyWidth > 0 && teaWidth > 0, 'both should produce a measurable first spike');
+  assert.ok(teaWidth > healthyWidth * 1.3, `TEA spike width ${teaWidth} ms vs healthy ${healthyWidth} ms`);
 });
 
-test('hyperexcitable preset keeps a strong action potential waveform', () => {
-  const sim = simulateHH({ iExt: 10, ...HH_PRESETS.hyperexcitable }, { duration: 90, dt: 0.01 });
-  assert.ok(sim.spikeCount > 0);
-  assert.ok(sim.maxV > 20);
+test('hyperexcitable preset fires earlier and peaks higher than healthy at the same drive', () => {
+  const healthy = simulateHH({ iExt: 10, ...HH_PRESETS.healthy }, { duration: 90, dt: 0.01 });
+  const hyper = simulateHH({ iExt: 10, ...HH_PRESETS.hyperexcitable }, { duration: 90, dt: 0.01 });
+  assert.ok(hyper.spikeCount > 0);
+  assert.ok(hyper.maxV > 20);
+  assert.ok(hyper.firstSpikeTime < healthy.firstSpikeTime, `hyper ${hyper.firstSpikeTime} vs healthy ${healthy.firstSpikeTime}`);
+  assert.ok(hyper.maxV > healthy.maxV, `hyper peak ${hyper.maxV} vs healthy ${healthy.maxV}`);
+  assert.equal(HH_PRESETS.hyperexcitable.leakFactor, 0.9, 'hyperexcitable preset reduces leak conductance by 10%');
 });
 
 test('RK4 timestep convergence keeps first spike time stable', () => {
@@ -434,10 +467,14 @@ test('energy accounting obeys the published picojoule formula', () => {
   assert.ok(Math.abs(energy.snn.meanEnergyPicojoules - energy.snn.meanSops * 0.9) < 1e-9);
 });
 
-test('SNN runs more operations, so its lower estimate comes only from the assumed cost per operation', () => {
+test('energy ratio is exact formula arithmetic on positive finite estimates, not a forced win', () => {
+  assert.ok(Number.isFinite(energy.snn.meanEnergyPicojoules) && energy.snn.meanEnergyPicojoules > 0);
+  assert.ok(Number.isFinite(energy.ann.meanEnergyPicojoules) && energy.ann.meanEnergyPicojoules > 0);
+  assert.ok(Number.isFinite(energy.efficiencyRatio) && energy.efficiencyRatio > 0);
+  assert.ok(Math.abs(energy.efficiencyRatio - energy.ann.meanEnergyPicojoules / energy.snn.meanEnergyPicojoules) < 1e-12);
+  assert.ok(Math.abs(energy.efficiencyRatio - (energy.ann.meanMacs * 4.6) / (energy.snn.meanSops * 0.9)) < 1e-9);
+  // The operation count fact stands on its own: the SNN runs more operations per sample here.
   assert.ok(energy.operationRatio > 1, `operation ratio ${energy.operationRatio}`);
-  assert.ok(Math.abs(energy.efficiencyRatio - (4.6 / 0.9) / energy.operationRatio) < 1e-9);
-  assert.ok(energy.efficiencyRatio > 1, `ratio ${energy.efficiencyRatio}`);
 });
 
 test('energy explanation states the operation counts and that the costs are assumed', () => {
@@ -581,16 +618,16 @@ test('lesioned SNN hidden raster silences selected neurons', () => {
   for (const index of lesion) assert.equal(out.spikeCounts[index], 0);
 });
 
-test('feature attribution returns one nonnegative value per input feature', () => {
-  const rows = featureAttribution(snn, dataset.test.slice(0, 6));
+test('zero-ablation feature sensitivity returns one nonnegative value per input feature', () => {
+  const rows = zeroAblationFeatureSensitivity(snn, dataset.test.slice(0, 6));
   assert.equal(rows.length, FEATURE_NAMES.length);
   assert.ok(rows.every((row) => row.importance >= 0));
 });
 
-test('feature attribution changes when hidden neurons are lesioned', () => {
+test('zero-ablation feature sensitivity changes when hidden neurons are lesioned', () => {
   const lesion = selectLesionIndices(snn, dataset.train, 0.5, 'random', 123, 'snn');
-  const intact = featureAttribution(snn, dataset.test.slice(0, 4));
-  const lesioned = featureAttribution(snn, dataset.test.slice(0, 4), 'snn', { lesionIndices: lesion });
+  const intact = zeroAblationFeatureSensitivity(snn, dataset.test.slice(0, 4));
+  const lesioned = zeroAblationFeatureSensitivity(snn, dataset.test.slice(0, 4), 'snn', { lesionIndices: lesion });
   assert.notDeepEqual(intact, lesioned);
 });
 
@@ -1238,14 +1275,25 @@ test('FIX 1: raster panel shows the true signal-to-spikes pipeline with three st
   const html = readFileSync(join(root, 'index.html'), 'utf8');
   const js = readFileSync(join(root, 'app.js'), 'utf8');
   assert.match(html, /Signal to spikes pipeline/, 'raster panel title should describe the pipeline');
-  assert.match(html, /Recorded Signal \(24-neuron population\) -> 10 Summary Features -> Rate-Encoded Input Spikes -> SNN Hidden Raster/, 'pipeline strip should show all four stages');
+  assert.match(html, /Recorded Signal \(24-neuron population\) -> 10 Summary Features ->/, 'pipeline strip should show the first stages');
+  assert.match(html, /id="pipelineEncodingLabel"/, 'encoding stage should have a dynamic label');
+  assert.match(html, /-> SNN Hidden Raster/, 'pipeline strip should end at the hidden raster');
   assert.match(html, /id="encodedRasterPlot"/, 'encoded raster plot container should exist');
   assert.match(html, /raster-grid-three/, 'three-column raster grid should exist');
   assert.match(js, /Recorded Synthetic Signal \(24-neuron population\)/, 'left raster should be labeled as recorded signal');
-  assert.match(js, /Rate-Encoded Input Spikes/, 'encoded raster should be labeled');
   assert.match(js, /SNN Hidden Raster/, 'hidden raster should be labeled');
   assert.match(js, /output\.encoded\.signal/, 'encoded signal from forwardSNN should be displayed');
   assert.equal(js.includes("title: 'Synthetic input spike train'"), false, 'misleading input spike train label should be gone');
+});
+
+test('P1-2: decoder labels are dynamic across rate and latency encoding', () => {
+  const html = readFileSync(join(root, 'index.html'), 'utf8');
+  const js = readFileSync(join(root, 'app.js'), 'utf8');
+  assert.match(js, /function encodingLabel\(mode\) \{\s*return mode === 'latency' \? 'Latency-Encoded' : 'Rate-Encoded';\s*\}/);
+  assert.match(js, /dom\.pipelineEncodingLabel\.textContent = `\$\{encodingLabel\(appState\.decoder\.encoding\)\} Input Spikes`/);
+  assert.match(js, /title: `\$\{encodingLabel\(output\.encoded\.mode\)\} Input Spikes/);
+  assert.match(js, /title: `\$\{encodingLabel\(appState\.decoder\.encoding\)\} Input Spikes \(waits for training\)`/);
+  assert.equal(js.includes("title: `Rate-Encoded Input Spikes ("), false, 'hardcoded Rate-Encoded title should be gone');
 });
 
 test('FIX 2: preset effective conductance is displayed next to slider readouts', () => {
@@ -1261,39 +1309,107 @@ test('FIX 2: preset effective conductance is displayed next to slider readouts',
 test('FIX 2: HH preset labels state the exact block percentage', () => {
   assert.match(HH_PRESETS.ttx.label, /88% Na\+ block/);
   assert.match(HH_PRESETS.tea.label, /65% K\+ block/);
-  assert.match(HH_PRESETS.hyperexcitable.label, /22% more Na\+, 18% less K\+/);
+  assert.match(HH_PRESETS.hyperexcitable.label, /22% more Na\+, 18% less K\+, 10% less leak/);
   assert.equal(HH_PRESETS.ttx.naFactor, 0.12);
   assert.equal(HH_PRESETS.tea.kFactor, 0.35);
+  assert.equal(HH_PRESETS.hyperexcitable.leakFactor, 0.9);
 });
 
-test('FIX 3: feature attribution evaluates across all 32 test samples from all 4 classes', () => {
+test('Izhikevich regimes use the canonical published parameter values', () => {
+  const canonical = {
+    RS: { a: 0.02, b: 0.2, c: -65, d: 8 },
+    FS: { a: 0.1, b: 0.2, c: -65, d: 2 },
+    IB: { a: 0.02, b: 0.2, c: -55, d: 4 },
+    CH: { a: 0.02, b: 0.2, c: -50, d: 2 },
+    LTS: { a: 0.02, b: 0.25, c: -65, d: 2 }
+  };
+  for (const [key, expected] of Object.entries(canonical)) {
+    const regime = IZHIKEVICH_REGIMES[key];
+    assert.ok(regime, `${key} regime exists`);
+    assert.equal(regime.a, expected.a, `${key} a`);
+    assert.equal(regime.b, expected.b, `${key} b`);
+    assert.equal(regime.c, expected.c, `${key} c`);
+    assert.equal(regime.d, expected.d, `${key} d`);
+  }
+});
+
+test('Izhikevich post-first-spike minimum is a genuine measured value, not a hardcoded label', () => {
+  const sim = simulateIzhikevich('RS', { duration: 350, dt: 0.025 });
+  assert.ok(sim.spikeCount > 0);
+  assert.ok(Number.isFinite(sim.postFirstSpikeMinV));
+  const firstSpikeIndex = sim.time.findIndex((t) => t >= sim.spikes[0]);
+  let expected = Infinity;
+  for (let i = firstSpikeIndex; i < sim.voltage.length; i += 1) expected = Math.min(expected, sim.voltage[i]);
+  assert.equal(sim.postFirstSpikeMinV, expected);
+  assert.ok(sim.postFirstSpikeMinV <= sim.params.c + 1e-9, 'post-spike minimum cannot exceed the reset value');
+});
+
+test('FIX 3: zero-ablation feature sensitivity evaluates across all 32 test samples from all 4 classes', () => {
   const js = readFileSync(join(root, 'app.js'), 'utf8');
   assert.equal(js.includes('dataset.test.slice(0, 8)'), false, 'should not slice to first 8 samples');
-  assert.match(js, /featureAttribution\(appState\.snn, dataset\.test,/, 'SNN attribution should use full test set');
-  assert.match(js, /featureAttribution\(appState\.mlp, dataset\.test,/, 'ANN attribution should use full test set');
-  assert.match(js, /Across all 32 test samples \(4 classes\)/, 'label should state full coverage');
+  assert.match(js, /zeroAblationFeatureSensitivity\(appState\.snn, dataset\.test,/, 'SNN sensitivity should use full test set');
+  assert.match(js, /zeroAblationFeatureSensitivity\(appState\.mlp, dataset\.test,/, 'ANN sensitivity should use full test set');
+  assert.match(js, /Across all \$\{sampleCount\} test samples \(4 classes\)/, 'label should state full coverage');
 
   const html = readFileSync(join(root, 'index.html'), 'utf8');
   assert.match(html, /Across all 32 test samples \(4 classes\)/, 'HTML meta should state full coverage');
+  assert.match(html, /Zero-Ablation Feature Sensitivity/, 'HTML title should use the zero-ablation name');
 
-  const attribution = featureAttribution(snn, dataset.test, 'snn');
+  const attribution = zeroAblationFeatureSensitivity(snn, dataset.test, 'snn');
   assert.equal(attribution.length, FEATURE_NAMES.length);
   const classes = new Set(dataset.test.map((s) => s.classIndex));
   assert.equal(classes.size, 4, 'test set should contain all 4 classes');
   assert.equal(dataset.test.length, 32, 'test set should have 32 samples');
 });
 
-test('FIX 4: MAC energy constant is 4.6 pJ citing Horowitz ISSCC 2014', () => {
+test('P1-1: feature sensitivity bars render zero at zero and expose a dynamic accessible summary', () => {
+  const js = readFileSync(join(root, 'app.js'), 'utf8');
+  const html = readFileSync(join(root, 'index.html'), 'utf8');
+  assert.equal(js.includes('Math.max(1, (rows[index].importance'), false, 'artificial minimum 1% bar width should be gone');
+  assert.match(js, /fill\.style\.width = `\$\{\(rows\[index\]\.importance \/ maxValue\) \* 100\}%`/);
+  assert.match(js, /dom\.featureAttributionPlot\.setAttribute\('aria-label',/);
+  assert.match(js, /Zero-Ablation Feature Sensitivity, absolute change in probability of the true class when each feature is zeroed/);
+  assert.match(html, /\|delta P\(true class\)\| when each feature is zeroed/);
+  assert.equal(/Feature attribution</.test(html), false, 'old Feature attribution title should be gone');
+});
+
+test('FIX 4: MAC energy constant is 4.6 pJ citing Horowitz ISSCC 2014 Table 1.1', () => {
   assert.equal(NEUROAI_CONSTANTS.macPicojoules, 4.6);
   assert.equal(NEUROAI_CONSTANTS.sopPicojoules, 0.9);
   const { formula } = compareEnergy(snn, mlp, dataset.test);
   assert.match(formula, /4\.6 pJ/);
   assert.match(formula, /Horowitz/);
-  assert.match(formula, /ISSCC 2014/);
-  assert.match(formula, /45nm/);
+  assert.match(formula, /ISSCC 2014 Table 1\.1/);
+  assert.match(formula, /45 nm/);
   const description = describeEnergy(compareEnergy(snn, mlp, dataset.test));
-  assert.match(description, /Horowitz ISSCC 2014/);
-  assert.match(description, /3\.7 pJ FP32 multiply \+ 0\.9 pJ FP32 add/);
+  assert.match(description, /Horowitz, ISSCC 2014 Table 1\.1/);
+  assert.match(description, /3\.7 pJ \+ add 0\.9 pJ = 4\.6 pJ MAC/);
+});
+
+test('P0-2: every energy result is labeled an idealized FP32 estimate, not the browser implementation energy', () => {
+  assert.match(ENERGY_ESTIMATE_DISCLOSURE, /idealized FP32 event-driven hardware estimate/);
+  assert.match(ENERGY_ESTIMATE_DISCLOSURE, /not the energy of this dense FP64 browser implementation/);
+  assert.match(ENERGY_ESTIMATE_DISCLOSURE, /Encoding, membrane leak, readout, and memory\/data-movement costs are omitted/);
+  const { formula } = compareEnergy(snn, mlp, dataset.test);
+  assert.ok(formula.includes(ENERGY_ESTIMATE_DISCLOSURE));
+  const description = describeEnergy(compareEnergy(snn, mlp, dataset.test));
+  assert.ok(description.includes(ENERGY_ESTIMATE_DISCLOSURE));
+  const html = readFileSync(join(root, 'index.html'), 'utf8');
+  const js = readFileSync(join(root, 'app.js'), 'utf8');
+  assert.match(html, /idealized FP32 event-driven hardware estimate/);
+  assert.match(html, /not the energy of this dense FP64 browser implementation/);
+  assert.match(js, /ENERGY_ESTIMATE_DISCLOSURE/);
+  assert.match(js, /energyEstimateType: ENERGY_ESTIMATE_DISCLOSURE/);
+});
+
+test('FIX 4: energy formula text in HTML and JS uses 4.6 pJ with the idealized estimate label', () => {
+  const html = readFileSync(join(root, 'index.html'), 'utf8');
+  const js = readFileSync(join(root, 'app.js'), 'utf8');
+  assert.match(html, /MACs x 4\.6/);
+  assert.match(js, /MACs x 4\.6/);
+  assert.match(html, /idealized FP32 event-driven hardware estimate/);
+  assert.equal(/MACs x 3\.7/.test(html), false, 'old 3.7 formula should be gone from HTML');
+  assert.equal(/MACs x 3\.7/.test(js), false, 'old 3.7 formula should be gone from JS');
 });
 
 test('FIX 4: Q10 slider is relabeled as rate multiplier', () => {
@@ -1304,15 +1420,6 @@ test('FIX 4: Q10 slider is relabeled as rate multiplier', () => {
   assert.equal(/Q10<\/output>/.test(html), false, 'old Q10 output label should be gone');
   assert.match(js, /x rate/, 'JS readout should show rate multiplier');
   assert.equal(js.includes(' Q10`'), false, 'old Q10 suffix should be gone from JS');
-});
-
-test('FIX 4: energy formula text in HTML and JS uses 4.6 pJ', () => {
-  const html = readFileSync(join(root, 'index.html'), 'utf8');
-  const js = readFileSync(join(root, 'app.js'), 'utf8');
-  assert.match(html, /MACs x 4\.6 \(Horowitz ISSCC 2014\)/);
-  assert.match(js, /MACs x 4\.6 \(Horowitz ISSCC 2014\)/);
-  assert.equal(/MACs x 3\.7/.test(html), false, 'old 3.7 formula should be gone from HTML');
-  assert.equal(/MACs x 3\.7/.test(js), false, 'old 3.7 formula should be gone from JS');
 });
 
 test('docs sync: README and DEVPOST pack cite 4.6 pJ and Horowitz', () => {
@@ -1329,4 +1436,120 @@ test('docs sync: README describes rate multiplier not Q10 temperature factor', (
   const readme = readFileSync(join(root, 'README.md'), 'utf8');
   assert.match(readme, /rate multiplier/, 'README should say rate multiplier');
   assert.equal(/Q10 temperature factor/.test(readme), false, 'README should not say Q10 temperature factor');
+});
+
+// Regression tests for the Tough Judge P0 and P1 audit fixes
+
+test('P1-2: Izhikevich measurements use honest dynamic labels and a genuine post-spike minimum', () => {
+  const js = readFileSync(join(root, 'app.js'), 'utf8');
+  const html = readFileSync(join(root, 'index.html'), 'utf8');
+  assert.equal(js.includes("'-65.00 mV initial'"), false, 'hardcoded initial voltage readout should be gone');
+  assert.equal(js.includes('Math.min(...sim.voltage)'), false, 'whole-trace minimum should not be labeled as undershoot');
+  assert.match(js, /dom\.restingLabel\.textContent = 'Initial voltage'/);
+  assert.match(js, /dom\.peakLabel\.textContent = 'Spike threshold'/);
+  assert.match(js, /dom\.undershootLabel\.textContent = 'Min V after first spike'/);
+  assert.match(js, /sim\.postFirstSpikeMinV/);
+  assert.match(js, /dom\.undershootLabel\.textContent = 'Undershoot \(post-peak minimum\)'/);
+  assert.match(html, /id="restingLabel"/);
+  assert.match(html, /id="peakLabel"/);
+  assert.match(html, /id="undershootLabel"/);
+});
+
+test('P1-2: HH report and export use the stored parameter snapshot, never mixed state', () => {
+  const js = readFileSync(join(root, 'app.js'), 'utf8');
+  assert.match(js, /appState\.lastHHParams = sim\.params/);
+  assert.equal(/measureHHRestingPotential\(currentHHParams\(\)\)/.test(js), false, 'resting potential must not be recomputed from live controls');
+  assert.match(js, /measureHHRestingPotential\(hhParams, \{ duration: 40, dt: 0\.02 \}\)/);
+  assert.match(js, /measureHHRestingPotential\(appState\.lastHHParams, \{ duration: 40, dt: 0\.02 \}\)/);
+  assert.match(js, /params: appState\.lastHHParams/);
+  // Mode switch and reset clear the stored simulations.
+  assert.match(js, /appState\.neuronModel = input\.value;\s*\/\/ Clear the previous model's simulations[\s\S]*?appState\.lastHH = null;\s*appState\.lastHHParams = null;\s*appState\.lastIzh = null;/);
+  assert.match(js, /function resetBiophysics\(\) \{[\s\S]*?appState\.lastHH = null;\s*appState\.lastHHParams = null;\s*appState\.lastIzh = null;/);
+});
+
+test('P1-2: lesion curve shows a current-fraction marker and labels baseline values when a lesion is active', () => {
+  const js = readFileSync(join(root, 'app.js'), 'utf8');
+  const html = readFileSync(join(root, 'index.html'), 'utf8');
+  assert.match(js, /const lesionMarkers = lesionActive \? \[/);
+  assert.match(js, /markers: lesionMarkers/);
+  assert.match(js, /dom\.lesionBaselineNote\.hidden = !lesionActive/);
+  assert.match(js, /dom\.lesionBaselineNote\.hidden = true/);
+  assert.match(html, /id="lesionBaselineNote"/);
+  assert.match(html, /baseline measurements with no lesion applied/);
+});
+
+test('P1-1: spike corruption is labeled as matched corruption fraction with the SNR mapping', () => {
+  const js = readFileSync(join(root, 'app.js'), 'utf8');
+  const html = readFileSync(join(root, 'index.html'), 'utf8');
+  assert.match(js, /\['Matched corruption fraction'\]/);
+  assert.match(js, /noiseShare\(row\.snrDb\)/);
+  assert.match(html, /matched corruption fraction/);
+  assert.match(html, /1 \/ \(1 \+ 10\^\(SNR\/10\)\)/);
+  assert.match(describeNoiseRow({ snrDb: 0, snnAccuracy: 0.5, annAccuracy: 0.5, runs: [{ snnAccuracy: 0.5, annAccuracy: 0.5 }] }), /matched corruption fraction 50\.0% of spike bins replaced/);
+  assert.equal(noiseShare(0), 0.5);
+  assert.ok(Math.abs(noiseShare(10) - 1 / (1 + 10)) < 1e-12);
+  assert.ok(Math.abs(noiseShare(-5) - 1 / (1 + 10 ** -0.5)) < 1e-12);
+});
+
+test('P1-2: localStorage save failure shows a visible inline notice, not only a screen-reader announcement', () => {
+  const js = readFileSync(join(root, 'app.js'), 'utf8');
+  assert.match(js, /function announceStorageUnavailable\(\) \{\s*const message = 'Local storage is unavailable in this browser\. Changes are not saved\.';\s*showSettingsNotice\(message\);\s*announce\(message\);\s*\}/);
+});
+
+test('P0-1: npm run check validates syntax, DOM ids, and CSS tokens with zero dependencies', () => {
+  const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
+  assert.equal(pkg.scripts.check, 'node scripts/check.mjs');
+  assert.deepEqual(pkg.dependencies, {});
+  assert.deepEqual(pkg.devDependencies, {});
+  const html = readFileSync(join(root, 'index.html'), 'utf8');
+  const css = readFileSync(join(root, 'styles.css'), 'utf8');
+  const runtimeJs = ['app.js', 'src/biophysics.js', 'src/neuroai.js', 'src/plot_a11y.js', 'src/action_feedback.js', 'src/settings_store.js', 'src/settings_schema.js']
+    .map((file) => readFileSync(join(root, file), 'utf8'));
+  assert.deepEqual(findMissingDomIds(html, runtimeJs), []);
+  assert.deepEqual(findUndefinedCssTokens(css, runtimeJs), []);
+});
+
+test('P1-2: styles.css defines every token it uses and allows control readout wrapping', () => {
+  const css = readFileSync(join(root, 'styles.css'), 'utf8');
+  assert.equal(/var\(--border\)/.test(css), false, 'undefined --border token should be gone');
+  assert.equal(/var\(--surface-raised\)/.test(css), false, 'undefined --surface-raised token should be gone');
+  assert.match(css, /\.pipeline-strip \{[\s\S]*?border: 1px solid var\(--line\);[\s\S]*?background: var\(--surface-2\);/);
+  assert.match(css, /\.control-group label,\n\.slider-row label \{\n  display: flex;\n  flex-wrap: wrap;/);
+  assert.match(css, /output \{[\s\S]*?white-space: normal;[\s\S]*?overflow-wrap: break-word;/);
+});
+
+test('P1-1: derived lesion seeds are documented in README and index.html', () => {
+  const readme = readFileSync(join(root, 'README.md'), 'utf8');
+  const html = readFileSync(join(root, 'index.html'), 'utf8');
+  for (const text of [readme, html]) {
+    assert.match(text, /51 \+ 101 = 152/);
+    assert.match(text, /51 \+ 202 = 253/);
+  }
+  assert.equal(NEUROAI_CONSTANTS.lesionSeed, 51);
+});
+
+test('P1-1: SNN hidden update is labeled a mean-field activity-gated heuristic, not BPTT through spikes', () => {
+  const readme = readFileSync(join(root, 'README.md'), 'utf8');
+  const devpost = readFileSync(join(root, 'DEVPOST_SUBMISSION_PACK.md'), 'utf8');
+  const html = readFileSync(join(root, 'index.html'), 'utf8');
+  const neuroai = readFileSync(join(root, 'src/neuroai.js'), 'utf8');
+  for (const text of [readme, devpost, html]) {
+    assert.match(text, /mean-field activity-gated heuristic/);
+    assert.match(text, /not surrogate-gradient backpropagation through time \(BPTT\) through discrete spikes/);
+  }
+  assert.match(neuroai, /not surrogate-gradient\s*\n\s*\/\/ backpropagation through time \(BPTT\) through discrete spikes/);
+});
+
+test('P1-1: hyperexcitable leak reduction and illustrative TTX/TEA scaling are disclosed in README', () => {
+  const readme = readFileSync(join(root, 'README.md'), 'utf8');
+  assert.match(readme, /10% less leak/);
+  assert.match(readme, /illustrative conductance scaling/);
+  const html = readFileSync(join(root, 'index.html'), 'utf8');
+  assert.match(html, /Hyperexcitable \(22% more Na\+, 18% less K\+, 10% less leak\)/);
+});
+
+test('P1-1: README narrows the Izhikevich comparison claim to firing rate', () => {
+  const readme = readFileSync(join(root, 'README.md'), 'utf8');
+  assert.equal(/firing-pattern statistics/.test(readme), false, 'README should not claim firing-pattern statistics comparison');
+  assert.match(readme, /compares firing rate across the regimes/);
 });

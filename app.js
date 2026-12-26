@@ -12,6 +12,7 @@ import {
 } from './src/biophysics.js';
 
 import {
+  ENERGY_ESTIMATE_DISCLOSURE,
   FEATURE_NAMES,
   NEUROAI_CONSTANTS,
   SIGNAL_CLASSES,
@@ -21,13 +22,14 @@ import {
   evaluateClassifier,
   evaluateLesionCurve,
   evaluateNoiseSweep,
-  featureAttribution,
   generateDataset,
   generateNoisySample,
+  noiseShare,
   predictSNN,
   selectLesionIndices,
   trainMLP,
-  trainSNN
+  trainSNN,
+  zeroAblationFeatureSensitivity
 } from './src/neuroai.js';
 
 import { createActionConfirmation } from './src/action_feedback.js';
@@ -76,6 +78,7 @@ const dom = {
   noiseTest: $('noiseTest'),
   noiseResult: $('noiseResult'),
   energyFormula: $('energyFormula'),
+  lesionBaselineNote: $('lesionBaselineNote'),
   resetBiophysics: $('resetBiophysics'),
   hhControls: $('hhControls'),
   izhControls: $('izhControls'),
@@ -100,8 +103,11 @@ const dom = {
   stateMeta: $('stateMeta'),
   statePlot: $('statePlot'),
   restingReadout: $('restingReadout'),
+  restingLabel: $('restingLabel'),
   peakReadout: $('peakReadout'),
+  peakLabel: $('peakLabel'),
   undershootReadout: $('undershootReadout'),
+  undershootLabel: $('undershootLabel'),
   spikeReadout: $('spikeReadout'),
   firstSpikeReadout: $('firstSpikeReadout'),
   stdpDt: $('stdpDt'),
@@ -129,6 +135,7 @@ const dom = {
   waveformMeta: $('waveformMeta'),
   waveformPlot: $('waveformPlot'),
   rasterMeta: $('rasterMeta'),
+  pipelineEncodingLabel: $('pipelineEncodingLabel'),
   inputRasterPlot: $('inputRasterPlot'),
   encodedRasterPlot: $('encodedRasterPlot'),
   hiddenRasterPlot: $('hiddenRasterPlot'),
@@ -163,6 +170,7 @@ const appState = {
   training: false,
   demoRunning: false,
   lastHH: null,
+  lastHHParams: null,
   lastIzh: null,
   results: null,
   theme: DEFAULT_SETTINGS.theme
@@ -190,6 +198,10 @@ function formatNumber(value, digits = 2) {
 function formatPercent(value, digits = 1) {
   if (!Number.isFinite(value)) return 'none';
   return `${(value * 100).toFixed(digits)}%`;
+}
+
+function encodingLabel(mode) {
+  return mode === 'latency' ? 'Latency-Encoded' : 'Rate-Encoded';
 }
 
 function themeVar(name) {
@@ -577,6 +589,12 @@ function renderHHBench() {
   const params = currentHHParams();
   const sim = simulateHH(params, { duration: 90, dt: 0.01 });
   appState.lastHH = sim;
+  // Snapshot the exact normalized parameters that produced this simulation so reports and exports can
+  // never mix measurements from one parameter set with readouts computed from another.
+  appState.lastHHParams = sim.params;
+  dom.restingLabel.textContent = 'Resting potential';
+  dom.peakLabel.textContent = 'Peak voltage';
+  dom.undershootLabel.textContent = 'Undershoot (post-peak minimum)';
   dom.voltagePlotTitle.textContent = 'Hodgkin-Huxley membrane voltage';
   dom.voltageMeta.textContent = `RK4, ${sim.dt.toFixed(3)} ms step`;
   dom.statePlotTitle.textContent = 'Gating variables';
@@ -657,9 +675,14 @@ function renderIzhBench() {
     ariaTitle: `${IZHIKEVICH_REGIMES[appState.izh.regime].label} recovery variable`,
     height: 235
   });
-  dom.restingReadout.textContent = '-65.00 mV initial';
+  dom.restingLabel.textContent = 'Initial voltage';
+  dom.restingReadout.textContent = `${formatNumber(sim.voltage[0], 2)} mV initial`;
+  dom.peakLabel.textContent = 'Spike threshold';
   dom.peakReadout.textContent = '30.00 mV threshold';
-  dom.undershootReadout.textContent = `${formatNumber(Math.min(...sim.voltage), 2)} mV`;
+  dom.undershootLabel.textContent = 'Min V after first spike';
+  dom.undershootReadout.textContent = sim.postFirstSpikeMinV === null
+    ? 'no spikes'
+    : `${formatNumber(sim.postFirstSpikeMinV, 2)} mV`;
   dom.spikeReadout.textContent = String(sim.spikeCount);
   dom.firstSpikeReadout.textContent = sim.spikes.length ? `${formatNumber(sim.spikes[0], 2)} ms` : 'none';
   const currents = [0, 2, 4, 6, 8, 10, 12, 15, 18, 20];
@@ -772,6 +795,7 @@ function renderDecoderPreview() {
     height: 245
   });
   dom.rasterMeta.textContent = `${sample.label}: recorded signal -> 10 features -> encoded SNN input -> hidden raster`;
+  dom.pipelineEncodingLabel.textContent = `${encodingLabel(appState.decoder.encoding)} Input Spikes`;
   renderRaster(dom.inputRasterPlot, sample.spikeTrain, {
     title: 'Recorded Synthetic Signal (24-neuron population)',
     color: themeVar('--ann'),
@@ -784,7 +808,7 @@ function renderDecoderPreview() {
     });
     const encodedRaster = transpose(output.encoded.signal);
     renderRaster(dom.encodedRasterPlot, encodedRaster, {
-      title: `Rate-Encoded Input Spikes (${output.encoded.mode}, ${NEUROAI_CONSTANTS.inputSize} features)`,
+      title: `${encodingLabel(output.encoded.mode)} Input Spikes (${NEUROAI_CONSTANTS.inputSize} features)`,
       color: themeVar('--warning'),
       xLabel: 'simulation step (1 ms)'
     });
@@ -795,7 +819,7 @@ function renderDecoderPreview() {
     });
   } else {
     renderRaster(dom.encodedRasterPlot, Array.from({ length: NEUROAI_CONSTANTS.inputSize }, () => new Array(NEUROAI_CONSTANTS.snnTimeSteps).fill(0)), {
-      title: 'Rate-Encoded Input Spikes (waits for training)',
+      title: `${encodingLabel(appState.decoder.encoding)} Input Spikes (waits for training)`,
       color: themeVar('--warning'),
       emptyText: 'Train both models to see the encoded SNN input',
       xLabel: 'simulation step (1 ms)'
@@ -982,7 +1006,7 @@ function renderNoiseResult(rows) {
   const table = document.createElement('table');
   table.className = 'metric-table noise-table';
   const caption = document.createElement('caption');
-  caption.textContent = `Mean and range over ${rows[0].runs.length} noise seeds`;
+  caption.textContent = `Mean and range over ${rows[0].runs.length} noise seeds. The waveform is labeled by SNR in dB; each spike bin is replaced with the matched corruption fraction 1 / (1 + 10^(SNR/10)) (50% at 0 dB).`;
   table.appendChild(caption);
   const addRow = (parent, cells, headerRow) => {
     const tr = document.createElement('tr');
@@ -1000,13 +1024,14 @@ function renderNoiseResult(rows) {
     parent.appendChild(tr);
   };
   const thead = document.createElement('thead');
-  addRow(thead, [['SNR'], ['LIF-SNN'], ['MLP-ANN']], true);
+  addRow(thead, [['SNR (dB)'], ['Matched corruption fraction'], ['LIF-SNN'], ['MLP-ANN']], true);
   table.appendChild(thead);
   const tbody = document.createElement('tbody');
   // Harshest noise first, because that is where the networks differ.
   for (const row of [...rows].sort((a, b) => a.snrDb - b.snrDb)) {
     addRow(tbody, [
       [`${row.snrDb} dB`],
+      [`${(noiseShare(row.snrDb) * 100).toFixed(1)}%`],
       [formatPercent(row.snnAccuracy), row.snnRange],
       [formatPercent(row.annAccuracy), row.annRange]
     ], false);
@@ -1043,11 +1068,11 @@ function evaluateDecoder(freshNoiseCurve = null) {
     mode: appState.decoder.lesionMode,
     seed: NEUROAI_CONSTANTS.lesionSeed
   });
-  const snnAttribution = featureAttribution(appState.snn, dataset.test, 'snn', {
+  const snnAttribution = zeroAblationFeatureSensitivity(appState.snn, dataset.test, 'snn', {
     lesionIndices: snnIndices,
     encoding: appState.decoder.encoding
   });
-  const annAttribution = featureAttribution(appState.mlp, dataset.test, 'mlp', { lesionIndices: annIndices });
+  const annAttribution = zeroAblationFeatureSensitivity(appState.mlp, dataset.test, 'mlp', { lesionIndices: annIndices });
   appState.results = {
     cleanSnn,
     cleanAnn,
@@ -1075,7 +1100,7 @@ function updateDecoderReadouts() {
   dom.annLesionAccuracy.textContent = formatPercent(r.lesionAnn.accuracy, 1);
   dom.snnOps.textContent = `${r.energy.snn.meanSops.toFixed(1)} SOPs`;
   dom.annOps.textContent = `${r.energy.ann.meanMacs.toFixed(0)} MACs`;
-  dom.energyRatio.textContent = `ANN / SNN = ${r.energy.efficiencyRatio.toFixed(2)}x`;
+  dom.energyRatio.textContent = `ANN / SNN = ${r.energy.efficiencyRatio.toFixed(2)}x (idealized estimate)`;
   dom.energyFormula.textContent = describeEnergy(r.energy);
   renderNoiseResult(r.noiseCurve);
   renderLinePlot(dom.noiseSweepPlot, [
@@ -1088,6 +1113,11 @@ function updateDecoderReadouts() {
     ariaTitle: 'Noise sweep accuracy',
     height: 165
   });
+  const lesionActive = appState.decoder.lesionFraction > 0;
+  const lesionMarkers = lesionActive ? [
+    { x: appState.decoder.lesionFraction * 100, y: r.lesionSnn.accuracy * 100 },
+    { x: appState.decoder.lesionFraction * 100, y: r.lesionAnn.accuracy * 100 }
+  ] : [];
   renderLinePlot(dom.lesionCurvePlot, [
     { name: 'LIF-SNN', color: themeVar('--accent'), points: r.lesionCurve.map((row) => ({ x: row.fraction * 100, y: row.snnAccuracy * 100 })) },
     { name: 'MLP-ANN', color: themeVar('--ann'), points: r.lesionCurve.map((row) => ({ x: row.fraction * 100, y: row.annAccuracy * 100 })) }
@@ -1095,12 +1125,15 @@ function updateDecoderReadouts() {
     xLabel: 'hidden neurons silenced (%)',
     yLabel: 'accuracy (%)',
     includeZero: true,
+    markers: lesionMarkers,
     ariaTitle: 'Lesion accuracy curve',
     height: 165
   });
+  // Energy, noise, and clean accuracy are baseline (unlesioned) measurements; say so while a lesion is active.
+  dom.lesionBaselineNote.hidden = !lesionActive;
   renderConfusionMatrix(dom.snnConfusion, r.cleanSnn.confusion, 'LIF-SNN');
   renderConfusionMatrix(dom.annConfusion, r.cleanAnn.confusion, 'MLP-ANN');
-  renderFeatureAttribution(r.snnAttribution, r.annAttribution);
+  renderZeroAblationSensitivity(r.snnAttribution, r.annAttribution);
 }
 
 function renderConfusionMatrix(container, matrix, title) {
@@ -1142,7 +1175,7 @@ function renderConfusionMatrix(container, matrix, title) {
   container.appendChild(table);
 }
 
-function renderFeatureAttribution(snnRows, annRows) {
+function renderZeroAblationSensitivity(snnRows, annRows) {
   clearNode(dom.featureAttributionPlot);
   const maxValue = Math.max(1e-9, ...snnRows.map((row) => row.importance), ...annRows.map((row) => row.importance));
   FEATURE_NAMES.forEach((name, index) => {
@@ -1159,18 +1192,25 @@ function renderFeatureAttribution(snnRows, annRows) {
       track.className = 'feature-track';
       const fill = document.createElement('div');
       fill.className = `feature-fill ${model}`;
-      fill.style.width = `${Math.max(1, (rows[index].importance / maxValue) * 100)}%`;
+      // No artificial minimum width: a feature with zero sensitivity renders at 0%.
+      fill.style.width = `${(rows[index].importance / maxValue) * 100}%`;
       track.appendChild(fill);
       tracks.appendChild(track);
     }
     row.appendChild(tracks);
     const value = document.createElement('span');
     value.className = 'feature-value';
-    value.textContent = `${snnRows[index].importance.toFixed(2)} / ${annRows[index].importance.toFixed(2)}`;
+    value.textContent = `${snnRows[index].importance.toFixed(3)} / ${annRows[index].importance.toFixed(3)}`;
     row.appendChild(value);
     dom.featureAttributionPlot.appendChild(row);
   });
-  dom.featureMeta.textContent = 'Across all 32 test samples (4 classes). Top bar SNN, lower bar ANN, values shown as SNN / ANN';
+  const sampleCount = ensureDataset().test.length;
+  const summary = FEATURE_NAMES.map((name, index) => (
+    `${name}: SNN ${snnRows[index].importance.toFixed(3)}, ANN ${annRows[index].importance.toFixed(3)}`
+  )).join('; ');
+  dom.featureAttributionPlot.setAttribute('aria-label',
+    `Zero-Ablation Feature Sensitivity, absolute change in probability of the true class when each feature is zeroed, across all ${sampleCount} test samples. ${summary}.`);
+  dom.featureMeta.textContent = `Zero-ablation sensitivity: |delta P(true class)| when each feature is zeroed. Across all ${sampleCount} test samples (4 classes). Top bar SNN, lower bar ANN, values shown as SNN / ANN`;
 }
 
 function renderEmptyState(container, message) {
@@ -1185,17 +1225,24 @@ function renderReport() {
   clearNode(dom.reportSummary);
   const blocks = [];
   const hh = appState.lastHH;
+  const hhParams = appState.lastHHParams;
   const izh = appState.lastIzh;
+  const bioRows = [];
+  if (hh && hhParams) {
+    bioRows.push(
+      ['HH resting potential', `${formatNumber(measureHHRestingPotential(hhParams, { duration: 40, dt: 0.02 }), 2)} mV`],
+      ['HH peak voltage', `${formatNumber(hh.maxV, 2)} mV`],
+      ['HH undershoot (post-peak minimum)', `${formatNumber(hh.postPeakMin, 2)} mV`],
+      ['HH spikes in 90 ms', String(hh.spikeCount)]
+    );
+  }
+  if (izh) {
+    bioRows.push(['Izhikevich regime', `${izh.regime}, ${izh.spikeRateHz.toFixed(1)} Hz`]);
+  }
+  bioRows.push(['STDP delta at current offset', stdpDeltaW(appState.stdp.deltaT).toExponential(4)]);
   blocks.push({
     title: 'Biophysics checkpoint',
-    rows: hh ? [
-      ['HH resting potential', `${formatNumber(measureHHRestingPotential(currentHHParams(), { duration: 40, dt: 0.02 }), 2)} mV`],
-      ['HH peak voltage', `${formatNumber(hh.maxV, 2)} mV`],
-      ['HH undershoot', `${formatNumber(hh.postPeakMin, 2)} mV`],
-      ['HH spikes in 90 ms', String(hh.spikeCount)],
-      ['STDP delta at current offset', stdpDeltaW(appState.stdp.deltaT).toExponential(4)],
-      ['Izhikevich regime', izh ? `${izh.regime}, ${izh.spikeRateHz.toFixed(1)} Hz` : 'not run']
-    ] : [['Status', 'No neuron simulation has run']]
+    rows: bioRows.length ? bioRows : [['Status', 'No neuron simulation has run']]
   });
   if (appState.results) {
     const r = appState.results;
@@ -1208,9 +1255,9 @@ function renderReport() {
         ['ANN lesion accuracy', formatPercent(r.lesionAnn.accuracy, 2)],
         ['SNN operations per sample', `${r.energy.snn.meanSops.toFixed(1)} sparse SOPs`],
         ['ANN operations per sample', `${r.energy.ann.meanMacs.toFixed(0)} dense MACs`],
-        ['Estimated SNN energy', `${r.energy.snn.meanEnergyPicojoules.toFixed(1)} pJ`],
-        ['Estimated ANN energy', `${r.energy.ann.meanEnergyPicojoules.toFixed(1)} pJ`],
-        ['ANN / SNN energy under assumed costs', `${r.energy.efficiencyRatio.toFixed(2)}x`],
+        ['Idealized SNN energy estimate (FP32 event-driven model)', `${r.energy.snn.meanEnergyPicojoules.toFixed(1)} pJ`],
+        ['Idealized ANN energy estimate (FP32 dense model)', `${r.energy.ann.meanEnergyPicojoules.toFixed(1)} pJ`],
+        ['ANN / SNN energy ratio under assumed costs', `${r.energy.efficiencyRatio.toFixed(2)}x`],
         ...r.noiseCurve.filter((row) => row.snrDb <= 0).map((row) => [
           `Mean accuracy at ${row.snrDb} dB`,
           `SNN ${formatPercent(row.snnAccuracy)}, ANN ${formatPercent(row.annAccuracy)}`
@@ -1253,7 +1300,9 @@ function collectSettings() {
 }
 
 function announceStorageUnavailable() {
-  announce('Local storage is unavailable in this browser.');
+  const message = 'Local storage is unavailable in this browser. Changes are not saved.';
+  showSettingsNotice(message);
+  announce(message);
 }
 
 function showSettingsNotice(message) {
@@ -1362,12 +1411,25 @@ function exportReport() {
     educationalBoundary: 'Synthetic educational signals only. Not a medical device or clinical diagnostic tool.',
     aiDisclosure: 'Implementation, tests, documentation, and submission text generated by Devin SWE-2.1 in T3 Code under human direction. Noise test, energy wording, guided demo, tests, and documentation later revised by Claude Opus 5.5 in T3 Code.',
     settings: collectSettings(),
-    biophysics: appState.lastHH ? {
-      restingPotentialMv: measureHHRestingPotential(currentHHParams(), { duration: 40, dt: 0.02 }),
-      peakVoltageMv: appState.lastHH.maxV,
-      undershootMv: appState.lastHH.postPeakMin,
-      spikeCount: appState.lastHH.spikeCount,
-      firstSpikeMs: appState.lastHH.firstSpikeTime
+    biophysics: (appState.lastHH && appState.lastHHParams) || appState.lastIzh ? {
+      ...(appState.lastHH && appState.lastHHParams ? {
+        model: 'hodgkin-huxley',
+        params: appState.lastHHParams,
+        restingPotentialMv: measureHHRestingPotential(appState.lastHHParams, { duration: 40, dt: 0.02 }),
+        peakVoltageMv: appState.lastHH.maxV,
+        undershootMv: appState.lastHH.postPeakMin,
+        spikeCount: appState.lastHH.spikeCount,
+        firstSpikeMs: appState.lastHH.firstSpikeTime
+      } : {}),
+      ...(appState.lastIzh ? {
+        izhikevich: {
+          regime: appState.lastIzh.regime,
+          params: appState.lastIzh.params,
+          spikeCount: appState.lastIzh.spikeCount,
+          spikeRateHz: appState.lastIzh.spikeRateHz,
+          postFirstSpikeMinV: appState.lastIzh.postFirstSpikeMinV
+        }
+      } : {})
     } : null,
     decoder: r ? {
       snnCleanAccuracy: r.cleanSnn.accuracy,
@@ -1381,6 +1443,7 @@ function exportReport() {
       meanSnnEnergyPicojoules: r.energy.snn.meanEnergyPicojoules,
       meanAnnEnergyPicojoules: r.energy.ann.meanEnergyPicojoules,
       efficiencyRatio: r.energy.efficiencyRatio,
+      energyEstimateType: ENERGY_ESTIMATE_DISCLOSURE,
       energyFormula: r.energy.formula,
       energyExplanation: describeEnergy(r.energy),
       noiseModel: {
@@ -1425,6 +1488,9 @@ function resetBiophysics() {
   appState.hh = { ...DEFAULT_SETTINGS.hh };
   appState.izh = { ...DEFAULT_SETTINGS.izh };
   appState.stdp = { ...DEFAULT_SETTINGS.stdp };
+  appState.lastHH = null;
+  appState.lastHHParams = null;
+  appState.lastIzh = null;
   syncControlsFromState();
   renderBiophysics();
   renderReport();
@@ -1448,11 +1514,12 @@ function resetDecoder() {
   dom.snnOps.textContent = '0';
   dom.annOps.textContent = '0';
   dom.energyRatio.textContent = 'not trained';
-  dom.energyFormula.textContent = 'ANN pJ = MACs x 4.6 (Horowitz ISSCC 2014). SNN pJ = SOPs x 0.9.';
+  dom.energyFormula.textContent = `An ${ENERGY_ESTIMATE_DISCLOSURE} ANN pJ = MACs x 4.6. SNN pJ = SOPs x 0.9.`;
+  dom.lesionBaselineNote.hidden = true;
   clearNode(dom.noiseResult);
   renderEmptyState(dom.snnConfusion, 'Train both models to fill the SNN confusion matrix.');
   renderEmptyState(dom.annConfusion, 'Train both models to fill the ANN confusion matrix.');
-  renderEmptyState(dom.featureAttributionPlot, 'Train both models to compare feature attribution.');
+  renderEmptyState(dom.featureAttributionPlot, 'Train both models to compare zero-ablation feature sensitivity.');
   renderLinePlot(dom.noiseSweepPlot, [], {
     height: 165,
     ariaTitle: 'Noise sweep accuracy',
@@ -1509,6 +1576,10 @@ function wireEvents() {
   for (const input of document.querySelectorAll('input[name="neuronModel"]')) {
     input.addEventListener('change', () => {
       appState.neuronModel = input.value;
+      // Clear the previous model's simulations so a mode switch can never export mixed-state physics.
+      appState.lastHH = null;
+      appState.lastHHParams = null;
+      appState.lastIzh = null;
       dom.hhControls.hidden = appState.neuronModel !== 'hh';
       dom.izhControls.hidden = appState.neuronModel !== 'izh';
       renderBioDebounced();
@@ -1604,7 +1675,7 @@ function initialize() {
   });
   renderEmptyState(dom.snnConfusion, 'Train both models to fill the SNN confusion matrix.');
   renderEmptyState(dom.annConfusion, 'Train both models to fill the ANN confusion matrix.');
-  renderEmptyState(dom.featureAttributionPlot, 'Train both models to compare feature attribution.');
+  renderEmptyState(dom.featureAttributionPlot, 'Train both models to compare zero-ablation feature sensitivity.');
   renderReport();
   ensureDataset();
   announce(settingsNotice ? `${READY_MESSAGE} ${settingsNotice}` : READY_MESSAGE);

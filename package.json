@@ -5,7 +5,8 @@
   "type": "module",
   "description": "Offline neuroscience and artificial intelligence laboratory with deterministic browser and Node execution.",
   "scripts": {
-    "test": "node --test"
+    "test": "node --test",
+    "check": "node scripts/check.mjs"
   },
   "dependencies": {},
   "devDependencies": {},

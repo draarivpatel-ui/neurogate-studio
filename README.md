@@ -42,7 +42,7 @@ cd neurogate-studio
 node --test
 ```
 
-There are no runtime dependencies, no development dependencies, no package install step, and no build step. The browser and Node import the exact same ES modules.
+The suite contains 143 deterministic tests. There are no runtime dependencies, no development dependencies, no package install step, and no build step. The browser and Node import the exact same ES modules. `npm run check` additionally validates JavaScript syntax, DOM id references, and CSS token definitions with zero dependencies.
 
 ## Architecture
 
@@ -72,7 +72,7 @@ dh/dt = alpha_h(V)(1 - h) - beta_h(V)h
 dn/dt = alpha_n(V)(1 - n) - beta_n(V)n
 ```
 
-The implementation uses absolute millivolt units with `ENa = 55 mV`, `EK = -77 mV`, and `EL = -54.4 mV`. Sliders control injected current, sodium conductance, potassium conductance, leak conductance, and a rate multiplier that scales the gating kinetics. Presets model healthy channels, TTX with 88% sodium block, TEA with 65% potassium block, and a hyperexcitable state with 22% more sodium and 18% less potassium conductance. When a preset applies a hidden multiplier, the slider readout shows both the set value and the effective conductance (for example, `120 set -> 14.4 mS/cm^2 effective (88% Na+ block)`).
+The implementation uses absolute millivolt units with `ENa = 55 mV`, `EK = -77 mV`, and `EL = -54.4 mV`. Sliders control injected current, sodium conductance, potassium conductance, leak conductance, and a rate multiplier that scales the gating kinetics. Presets model healthy channels, TTX with an illustrative 88% sodium conductance scaling, TEA with an illustrative 65% potassium conductance scaling, and a hyperexcitable state with 22% more sodium, 18% less potassium, and 10% less leak conductance. The TTX and TEA percentages are illustrative conductance scaling for teaching, not measurements from a specific drug study. When a preset applies a hidden multiplier, the slider readout shows both the set value and the effective conductance (for example, `120 set -> 14.4 mS/cm^2 effective (88% Na+ block)`).
 
 The automated tests check resting potential near `-65 mV`, action potential peaks above `+20 mV`, hyperpolarization undershoot, spike elimination under the TTX preset, finite rate equations near singularities, and RK4 timestep convergence.
 
@@ -86,7 +86,7 @@ du/dt = a(bv - u)
 if v reaches 30, v is reset to c and u is increased by d
 ```
 
-Five canonical parameter sets are included: Regular Spiking, Fast Spiking, Intrinsically Bursting, Chattering, and Low-Threshold Spiking. The interface compares rate and firing-pattern statistics across the regimes.
+Five canonical parameter sets are included: Regular Spiking, Fast Spiking, Intrinsically Bursting, Chattering, and Low-Threshold Spiking. The interface compares firing rate across the regimes.
 
 ### Spike-timing-dependent plasticity
 
@@ -118,27 +118,27 @@ The conventional baseline is a feedforward multilayer perceptron with a 10-featu
 
 ### LIF-SNN
 
-The spiking network uses leaky integrate-and-fire hidden neurons over 24 discrete simulation steps. Rate encoding uses a deterministic Bernoulli event stream whose event probability follows the normalized feature rate; latency encoding emits one early-or-late event per feature. Both encodings are exactly reproducible. Training uses deterministic cross-entropy optimization of the readout with a mean-field surrogate gradient through the spiking nonlinearity. This is an educational surrogate model rather than a claim of exact biological backpropagation.
+The spiking network uses leaky integrate-and-fire hidden neurons over 24 discrete simulation steps. Rate encoding uses a deterministic Bernoulli event stream whose event probability follows the normalized feature rate; latency encoding emits one early-or-late event per feature. Both encodings are exactly reproducible. Training optimizes the readout with deterministic cross-entropy. The hidden-layer update is a mean-field activity-gated heuristic, not surrogate-gradient backpropagation through time (BPTT) through discrete spikes: the readout error is scaled by a smooth function of the time-averaged membrane potential and an activity gate, then applied to the input weights. This is an educational heuristic rather than a claim of exact biological backpropagation.
 
 ## Energy accounting
 
-The energy comparison is an estimate, and every part of it is shown.
+Every energy number is an idealized FP32 event-driven hardware estimate (Horowitz, ISSCC 2014 Table 1.1: 45 nm FP32 multiply 3.7 pJ + add 0.9 pJ = 4.6 pJ MAC; 0.9 pJ accumulate SOP), not the energy of this dense FP64 browser implementation. The estimate omits encoding, membrane leak, readout, and memory/data-movement costs, and every part of it is shown.
 
 ```text
 ANN dense MACs = input_size x hidden_size + hidden_size x output_size
-ANN energy = dense MACs x 4.6 pJ (3.7 pJ FP32 multiply + 0.9 pJ FP32 add, Horowitz ISSCC 2014, 45nm CMOS)
+ANN energy = dense MACs x 4.6 pJ (45 nm FP32 multiply 3.7 pJ + add 0.9 pJ = 4.6 pJ MAC, Horowitz ISSCC 2014 Table 1.1)
 SNN SOPs = input spike events x hidden fanout + hidden spike events x output fanout
 SNN energy = spike-triggered SOPs x 0.9 pJ
 energy ratio     = ANN pJ / SNN pJ
 ```
 
-With rate encoding the spiking network runs about 401 sparse synaptic operations per sample and the ANN runs 224 dense MACs. The spiking network therefore does about 1.79 times as many operations, not fewer. The estimated ANN energy is still about 2.85 times the SNN estimate, and that difference comes entirely from assuming 0.9 pJ for an accumulate (AC) and 4.6 pJ for a multiply-accumulate (MAC, from Horowitz ISSCC 2014: 3.7 pJ FP32 multiply + 0.9 pJ FP32 add in 45nm CMOS). With latency encoding the ratio is about 1.53.
+With rate encoding the spiking network runs about 401 sparse synaptic operations per sample and the ANN runs 224 dense MACs. The spiking network therefore does about 1.79 times as many operations, not fewer. The estimated ANN energy is still about 2.85 times the SNN estimate, and that difference comes entirely from assuming 0.9 pJ for an accumulate (AC) and 4.6 pJ for a multiply-accumulate (MAC, from Horowitz ISSCC 2014 Table 1.1: 45 nm FP32 multiply 3.7 pJ + add 0.9 pJ in 45 nm CMOS). With latency encoding the ratio is about 1.53.
 
-These are educational estimates, not measurements of a chip. The count leaves out the 384 membrane leak updates the spiking network makes per sample (24 steps for 16 neurons). Charging those at the MAC cost of 4.6 pJ would erase the gap, and a test in the suite checks that statement.
+These are educational estimates, not measurements of a chip. The count leaves out the 384 membrane leak updates the spiking network makes per sample (24 steps for 16 neurons), plus encoding, readout, and memory/data-movement costs. Charging those at the MAC cost of 4.6 pJ would erase the gap, and a test in the suite checks that statement.
 
 ## Noise and lesion experiments
 
-The noise test corrupts both inputs by the same share. At a given signal-to-noise ratio the noise share is `1 / (1 + 10^(SNR / 10))`, which is 50 percent at 0 dB. The waveform receives Gaussian noise that makes up that share of its total power. Each spike bin is replaced, with that same probability, by background firing at 8 Hz, the base rate the generator starts from before any class-specific change. Both trained networks then classify the same corrupted samples without retraining.
+The noise test corrupts both inputs by the same share, called the matched corruption fraction. The waveform is labeled by SNR in dB; the spike train uses the matched corruption fraction `1 / (1 + 10^(SNR / 10))`, which is 50 percent at 0 dB. The waveform receives Gaussian noise that makes up that share of its total power. Each spike bin is replaced, with that same probability (the matched corruption fraction), by background firing at 8 Hz, the base rate the generator starts from before any class-specific change. Both trained networks then classify the same corrupted samples without retraining.
 
 Each result is the mean over five fixed noise seeds on 32 held-out samples. The last column counts the seeds each network wins. These are the rate-encoded results.
 
@@ -150,7 +150,7 @@ Each result is the mean over five fixed noise seeds on 32 held-out samples. The 
 
 The ordinary network is more robust here at both 0 dB and -5 dB. The order at -5 dB depends on the assumed background rate. At 10 Hz the means are 54.4% for the SNN and 57.5% for the ANN, and at 12 Hz they are 59.4% and 46.9%. The seeds vary the noise only. They do not retrain the networks, so this is not evidence about spiking networks in general.
 
-The lesion sandbox silences a selected fraction of hidden neurons in both models. Random lesions use fixed seed 51 and are reproducible; the curve is one deterministic lesion ordering rather than a confidence interval. Top-active lesions rank neurons by mean activity on the training data. The spike raster, accuracy table, lesion curve, and feature-attribution bars update from the same lesion state.
+The lesion sandbox silences a selected fraction of hidden neurons in both models. Random lesions use fixed base seed 51 with derived per-model seeds (SNN = 51 + 101 = 152, ANN = 51 + 202 = 253) and are reproducible; the curve is one deterministic lesion ordering rather than a confidence interval. Top-active lesions rank neurons by mean activity on the training data. The spike raster, accuracy table, lesion curve, and zero-ablation feature-sensitivity bars update from the same lesion state.
 
 ## Persistence and reporting
 
@@ -158,7 +158,7 @@ Control settings are saved locally in `localStorage`. The bookmark action writes
 
 ## Honest AI disclosure
 
-Devin SWE-2.1 in T3 Code generated the implementation, tests, documentation, and submission text under human direction. Claude Opus 5.5 in T3 Code later revised the noise test, the energy wording, the guided demo, the tests, and the documentation. The project behavior is not left as an unsupported model claim. It is checked by the deterministic `node --test` suite and by live measurements visible in the browser.
+Devin SWE-2.1 in T3 Code generated the implementation, tests, documentation, and submission text under human direction. Claude Opus 5.5 in T3 Code later revised the noise test, the energy wording, the guided demo, the tests, and the documentation. The project behavior is not left as an unsupported model claim. The deterministic `node --test` suite checks the physics, learning, energy arithmetic, and hygiene claims that can be verified in Node. Browser rendering and interaction are verified manually in the browser; the Node suite does not measure live browser behavior.
 
 ## Safety and scientific limitations
 

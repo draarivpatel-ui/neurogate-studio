@@ -21,7 +21,7 @@ export const HH_PRESETS = Object.freeze({
   healthy: Object.freeze({ label: 'Healthy', naFactor: 1, kFactor: 1, leakFactor: 1 }),
   ttx: Object.freeze({ label: 'TTX (88% Na+ block)', naFactor: 0.12, kFactor: 1, leakFactor: 1 }),
   tea: Object.freeze({ label: 'TEA (65% K+ block)', naFactor: 1, kFactor: 0.35, leakFactor: 1 }),
-  hyperexcitable: Object.freeze({ label: 'Hyperexcitable (22% more Na+, 18% less K+)', naFactor: 1.22, kFactor: 0.82, leakFactor: 0.9 })
+  hyperexcitable: Object.freeze({ label: 'Hyperexcitable (22% more Na+, 18% less K+, 10% less leak)', naFactor: 1.22, kFactor: 0.82, leakFactor: 0.9 })
 });
 
 function vtrap(x, y) {
@@ -296,10 +296,12 @@ export function simulateIzhikevich(regime = 'RS', options = {}) {
   const recovery = [state.u];
   const displayVoltage = [state.v];
   const spikes = [];
+  let firstSpikeStep = null;
   for (let i = 1; i <= steps; i += 1) {
     state = rk4StepIzhikevich(state, dt, params);
     const fired = state.v >= 30;
     if (fired) {
+      if (firstSpikeStep === null) firstSpikeStep = i;
       spikes.push(i * dt);
       state = { v: params.c, u: state.u + params.d };
     }
@@ -307,6 +309,14 @@ export function simulateIzhikevich(regime = 'RS', options = {}) {
     voltage.push(state.v);
     recovery.push(state.u);
     displayVoltage.push(fired ? 30 : state.v);
+  }
+  // Genuine post-spike minimum: the lowest membrane variable at or after the first spike reset.
+  let postFirstSpikeMinV = null;
+  if (firstSpikeStep !== null) {
+    postFirstSpikeMinV = Infinity;
+    for (let i = firstSpikeStep; i < voltage.length; i += 1) {
+      postFirstSpikeMinV = Math.min(postFirstSpikeMinV, voltage[i]);
+    }
   }
   const stats = spikeStats(spikes);
   return {
@@ -320,6 +330,7 @@ export function simulateIzhikevich(regime = 'RS', options = {}) {
     spikes,
     spikeCount: spikes.length,
     spikeRateHz: spikes.length / (time[time.length - 1] / 1000),
+    postFirstSpikeMinV,
     ...stats,
     dt,
     duration: time[time.length - 1]

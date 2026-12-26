@@ -71,7 +71,7 @@
                 <option value="healthy">Healthy</option>
                 <option value="ttx">TTX (88% Na+ block)</option>
                 <option value="tea">TEA (65% K+ block)</option>
-                <option value="hyperexcitable">Hyperexcitable (22% more Na+, 18% less K+)</option>
+                <option value="hyperexcitable">Hyperexcitable (22% more Na+, 18% less K+, 10% less leak)</option>
               </select>
             </div>
             <div class="slider-row">
@@ -140,9 +140,9 @@
         <aside class="panel readout-panel" aria-label="Live neuron measurements">
           <h3>Live measurements</h3>
           <dl class="measurement-list">
-            <div><dt>Resting potential</dt><dd id="restingReadout">-65.0 mV</dd></div>
-            <div><dt>Peak voltage</dt><dd id="peakReadout">0.0 mV</dd></div>
-            <div><dt>Undershoot</dt><dd id="undershootReadout">0.0 mV</dd></div>
+            <div><dt id="restingLabel">Resting potential</dt><dd id="restingReadout">-65.0 mV</dd></div>
+            <div><dt id="peakLabel">Peak voltage</dt><dd id="peakReadout">0.0 mV</dd></div>
+            <div><dt id="undershootLabel">Undershoot</dt><dd id="undershootReadout">0.0 mV</dd></div>
             <div><dt>Spike count</dt><dd id="spikeReadout">0</dd></div>
             <div><dt>First spike</dt><dd id="firstSpikeReadout">none</dd></div>
           </dl>
@@ -246,7 +246,7 @@
 
           <details class="note-block">
             <summary>Energy accounting</summary>
-            <p>ANN energy uses dense multiply-accumulate operations at 4.6 pJ each (3.7 pJ FP32 multiply + 0.9 pJ FP32 add, from Horowitz, ISSCC 2014, 45nm CMOS). SNN energy counts only spike-triggered accumulate operations from the emitted input and hidden events at 0.9 pJ each. The SNN runs more operations than the ANN here, so its lower estimate comes from the cheaper cost assumed for each one. Membrane leak updates are not counted, and charging them at the MAC cost would erase the gap. Random lesions use fixed seed 51, so the curve is a reproducible illustrative slice rather than a confidence interval. The constants are educational estimates and are printed beside every reported ratio.</p>
+            <p>Every energy number is an idealized FP32 event-driven hardware estimate (Horowitz, ISSCC 2014 Table 1.1: 45 nm FP32 multiply 3.7 pJ + add 0.9 pJ = 4.6 pJ MAC; 0.9 pJ accumulate SOP), not the energy of this dense FP64 browser implementation. ANN energy uses dense multiply-accumulate operations at 4.6 pJ each. SNN energy counts only spike-triggered accumulate operations from the emitted input and hidden events at 0.9 pJ each. Encoding, membrane leak, readout, and memory/data-movement costs are omitted, and charging the 384 membrane leak updates alone at the MAC cost would erase the gap. The SNN runs more operations than the ANN here, so its lower estimate comes from the cheaper cost assumed for each one. Random lesions use fixed base seed 51 with derived per-model seeds (SNN = 51 + 101 = 152, ANN = 51 + 202 = 253), so the curve is a reproducible illustrative slice rather than a confidence interval. The constants are educational estimates and are printed beside every reported ratio.</p>
           </details>
         </aside>
 
@@ -265,7 +265,7 @@
               <output id="rasterMeta" class="plot-meta">Recorded signal -> features -> encoded input -> hidden raster</output>
             </div>
             <p class="pipeline-strip" role="note" aria-label="Processing pipeline">
-              Recorded Signal (24-neuron population) -> 10 Summary Features -> Rate-Encoded Input Spikes -> SNN Hidden Raster
+              Recorded Signal (24-neuron population) -> 10 Summary Features -> <span id="pipelineEncodingLabel">Rate-Encoded Input Spikes</span> -> SNN Hidden Raster
             </p>
             <div class="raster-grid raster-grid-three">
               <div id="inputRasterPlot" class="raster-plot"></div>
@@ -299,13 +299,15 @@
             <dl class="measurement-list compact-list">
               <div><dt>SNN synaptic operations</dt><dd id="snnOps">0</dd></div>
               <div><dt>ANN dense MACs</dt><dd id="annOps">0</dd></div>
-              <div><dt>Estimated energy</dt><dd id="energyRatio">not trained</dd></div>
+              <div><dt>Idealized energy ratio (ANN / SNN)</dt><dd id="energyRatio">not trained</dd></div>
             </dl>
-            <p id="energyFormula" class="formula-note">ANN pJ = MACs x 4.6 (Horowitz ISSCC 2014). SNN pJ = SOPs x 0.9.</p>
+            <p id="energyFormula" class="formula-note">An idealized FP32 event-driven hardware estimate (Horowitz, ISSCC 2014 Table 1.1: 45 nm FP32 multiply 3.7 pJ + add 0.9 pJ = 4.6 pJ MAC; 0.9 pJ accumulate SOP), not the energy of this dense FP64 browser implementation. ANN pJ = MACs x 4.6. SNN pJ = SOPs x 0.9. Encoding, leak, readout, and memory/data-movement costs omitted.</p>
+            <p id="lesionBaselineNote" class="formula-note" hidden>Energy, noise, and clean accuracy values are baseline measurements with no lesion applied. Only the current-lesion column and the warning marker on the lesion curve reflect the active lesion.</p>
           </div>
           <section id="noiseTest" class="result-block" aria-labelledby="noiseTestTitle">
             <h3 id="noiseTestTitle">Noise test</h3>
             <div id="noiseSweepPlot" class="svg-plot mini"></div>
+            <p class="formula-note">The waveform is labeled by SNR in dB. The spike train uses the matched corruption fraction: each spike bin is replaced with probability 1 / (1 + 10^(SNR/10)) by background firing at 8 Hz (50% at 0 dB).</p>
             <div id="noiseResult"></div>
           </section>
           <div id="lesionCurvePlot" class="svg-plot mini"></div>
@@ -326,10 +328,10 @@
 
         <article class="panel" aria-labelledby="featureTitle">
           <div class="panel-heading">
-            <h3 id="featureTitle">Feature attribution</h3>
-            <output id="featureMeta" class="plot-meta">Across all 32 test samples (4 classes)</output>
+            <h3 id="featureTitle">Zero-Ablation Feature Sensitivity</h3>
+            <output id="featureMeta" class="plot-meta">|delta P(true class)| when each feature is zeroed. Across all 32 test samples (4 classes)</output>
           </div>
-          <div id="featureAttributionPlot" class="feature-bars" role="img" aria-label="Feature attribution bars for the current lesion state"></div>
+          <div id="featureAttributionPlot" class="feature-bars" role="img" aria-label="Zero-Ablation Feature Sensitivity bars for the current lesion state"></div>
         </article>
       </div>
     </section>
@@ -349,6 +351,7 @@
         <article class="panel report-panel" aria-labelledby="methodTitle">
           <h3 id="methodTitle">Method and authorship</h3>
           <p>NeuroGate Studio runs entirely in the browser with no network calls, external fonts, analytics, patient recordings, or runtime dependencies. The same ES modules power the browser application and the deterministic Node test suite.</p>
+          <p>The SNN hidden-layer update is a mean-field activity-gated heuristic, not surrogate-gradient backpropagation through time (BPTT) through discrete spikes. The Node test suite checks the deterministic physics, learning, and accounting claims; browser rendering and interaction are verified manually in the browser.</p>
           <p>All waveforms and spike trains are generated in this browser. NeuroGate Studio does not diagnose any condition and must not be used as a clinical EEG or patient-monitoring tool.</p>
           <p>Honest AI disclosure. Devin SWE-2.1 in T3 Code generated the implementation, documentation, tests, and submission text under human direction. Claude Opus 5.5 in T3 Code later revised the noise test, energy wording, guided demo, tests, and documentation. The scientific behavior is checked by deterministic automated tests and by the live equations and plots in this page.</p>
           <p>The dataset is synthetic and class-balanced by construction. Its purpose is education about decoding methodology, spike computation, energy accounting, and lesion tolerance. It is not evidence of clinical performance.</p>

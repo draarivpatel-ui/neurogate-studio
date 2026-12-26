@@ -17,6 +17,11 @@ export const NEUROAI_CONSTANTS = Object.freeze({
   lesionSeed: 51
 });
 
+// Every energy number in the app is this idealized estimate, not a measurement of the browser implementation.
+// The per-operation costs come from Horowitz, ISSCC 2014 Table 1.1 (45 nm CMOS). The estimate omits encoding,
+// membrane leak, readout, and memory/data-movement costs, and the browser runs dense FP64 arithmetic.
+export const ENERGY_ESTIMATE_DISCLOSURE = 'idealized FP32 event-driven hardware estimate (Horowitz, ISSCC 2014 Table 1.1: 45 nm FP32 multiply 3.7 pJ + add 0.9 pJ = 4.6 pJ MAC; 0.9 pJ accumulate SOP), not the energy of this dense FP64 browser implementation. Encoding, membrane leak, readout, and memory/data-movement costs are omitted.';
+
 export const SIGNAL_CLASSES = Object.freeze([
   Object.freeze({ key: 'alpha_rest', label: 'Alpha Rest', band: '8-12 Hz calm occipital rhythm' }),
   Object.freeze({ key: 'sleep_spindle', label: 'Sleep Spindle', band: '12-15 Hz thalamocortical burst' }),
@@ -396,12 +401,15 @@ export function generateDataset(options = {}) {
   };
 }
 
-// Share of the recorded power that is noise at a given SNR. The same share drives both inputs.
+// Matched corruption fraction: the share of the recorded power that is noise at a given waveform SNR in dB.
+// The waveform receives Gaussian noise of that power share, and each spike bin is replaced with that same
+// probability (the matched corruption fraction), so both inputs are corrupted by the same share.
+// Example mapping: 0 dB -> fraction 0.5, 10 dB -> about 0.091, -5 dB -> about 0.76.
 export function noiseShare(snrDb) {
   return 1 / (1 + 10 ** (snrDb / 10));
 }
 
-// Replaces each spike bin, with probability equal to the noise share, by class-neutral background firing.
+// Replaces each spike bin, with probability equal to the matched corruption fraction, by class-neutral background firing.
 export function corruptSpikeTrain(spikeTrain, snrDb, rng, options = {}) {
   const duration = finiteOr(options.duration, NEUROAI_CONSTANTS.duration);
   const backgroundHz = finiteOr(options.spikeBackgroundHz, NEUROAI_CONSTANTS.spikeBackgroundHz);
@@ -788,6 +796,10 @@ export function trainSNN(trainSamples, options = {}, existingModel = null, onPro
         }
       }
       for (let h = 0; h < model.hiddenSize; h += 1) {
+        // The hidden-layer update is a mean-field activity-gated heuristic, not surrogate-gradient
+        // backpropagation through time (BPTT) through discrete spikes. The readout error is scaled by a
+        // smooth function of the time-averaged membrane potential and by an activity gate, then applied
+        // to the input weights as a mean-field approximation averaged over time steps.
         const surrogate = 1 / (1 + (Math.PI * Math.abs(out.meanV[h]) / 2) ** 2);
         const activityGate = out.hiddenRates[h] > 0 ? 1 : 0.18;
         const delta = hiddenError[h] * surrogate * activityGate;
@@ -862,7 +874,7 @@ export function compareEnergy(snnModel, annModel, samples, options = {}) {
     ann,
     efficiencyRatio: ratio,
     operationRatio: ann.meanMacs > 0 ? snn.meanSops / ann.meanMacs : Infinity,
-    formula: 'ANN energy = dense MACs x 4.6 pJ (3.7 pJ FP32 multiply + 0.9 pJ FP32 add, Horowitz ISSCC 2014, 45nm CMOS). SNN energy = spike-triggered synaptic operations x 0.9 pJ. Ratio = ANN pJ / SNN pJ. The per-operation costs are assumed, not measured, and membrane updates are not counted.',
+    formula: `All energy values are an ${ENERGY_ESTIMATE_DISCLOSURE} ANN energy = dense MACs x 4.6 pJ. SNN energy = spike-triggered SOPs x 0.9 pJ. Ratio = ANN pJ / SNN pJ. Per-operation costs are assumed, not measured.`,
     constants: {
       macPicojoules: NEUROAI_CONSTANTS.macPicojoules,
       sopPicojoules: NEUROAI_CONSTANTS.sopPicojoules
@@ -871,7 +883,7 @@ export function compareEnergy(snnModel, annModel, samples, options = {}) {
 }
 
 export function describeEnergy(energy) {
-  return `The SNN runs ${energy.snn.meanSops.toFixed(1)} sparse synaptic operations per sample and the ANN runs ${energy.ann.meanMacs.toFixed(0)} dense MACs, so the SNN does ${energy.operationRatio.toFixed(2)}x the operation count. The estimated energy difference comes from the assumed cost of ${energy.constants.sopPicojoules} pJ per accumulate (AC) and ${energy.constants.macPicojoules} pJ per multiply-accumulate (MAC: 3.7 pJ FP32 multiply + 0.9 pJ FP32 add, Horowitz ISSCC 2014, 45nm CMOS). It is not a hardware measurement.`;
+  return `The SNN runs ${energy.snn.meanSops.toFixed(1)} sparse synaptic operations per sample and the ANN runs ${energy.ann.meanMacs.toFixed(0)} dense MACs, so the SNN does ${energy.operationRatio.toFixed(2)}x the operation count. Both energy numbers are an ${ENERGY_ESTIMATE_DISCLOSURE} The estimated difference comes from the assumed cost of ${energy.constants.sopPicojoules} pJ per accumulate (AC) and ${energy.constants.macPicojoules} pJ per multiply-accumulate (MAC). It is not a hardware measurement.`;
 }
 
 export function hiddenActivityRanking(model, samples, kind = model.kind) {
@@ -957,10 +969,12 @@ export function describeNoiseRow(row) {
     ann: `The ANN leads on all ${total} noise seeds`,
     mixed: `Across ${total} noise seeds the ANN leads on ${annWins}, the SNN leads on ${snnWins}, and ${ties} ${ties === 1 ? 'is a tie' : 'are ties'}`
   }[noiseLeader(row)];
-  return `At ${row.snrDb} dB the SNN averages ${percent(row.snnAccuracy)} and the ANN averages ${percent(row.annAccuracy)}. ${verdict}.`;
+  return `At ${row.snrDb} dB waveform SNR (matched corruption fraction ${(noiseShare(row.snrDb) * 100).toFixed(1)}% of spike bins replaced) the SNN averages ${percent(row.snnAccuracy)} and the ANN averages ${percent(row.annAccuracy)}. ${verdict}.`;
 }
 
-export function featureAttribution(model, samples, kind = model.kind, options = {}) {
+// Zero-ablation feature sensitivity: the mean absolute change in the probability of the true class
+// (|delta P(true class)|) when each input feature is zeroed, averaged over the given samples.
+export function zeroAblationFeatureSensitivity(model, samples, kind = model.kind, options = {}) {
   const size = samples[0].features.length;
   const totals = new Array(size).fill(0);
   for (const sample of samples) {

@@ -1630,10 +1630,10 @@ test('AUDIT FIX 5: 30 dB baseline is labeled near-clean, not simply Clean', () =
   assert.equal(js.includes("['ANN clean accuracy'"), false, 'old report label should be gone');
 });
 
-test('AUDIT FIX 6: service worker cache is bumped to neurogate-v6 with scoped cleanup preserved', () => {
+test('AUDIT FIX 6: service worker cache is bumped to neurogate-v7 with scoped cleanup preserved', () => {
   const sw = readFileSync(join(root, 'sw.js'), 'utf8');
-  assert.match(sw, /const CACHE_VERSION = 'neurogate-v6';/, 'cache version should be neurogate-v6');
-  assert.equal(/neurogate-v5/.test(sw), false, 'old neurogate-v5 cache name should be gone');
+  assert.match(sw, /const CACHE_VERSION = 'neurogate-v7';/, 'cache version should be neurogate-v7');
+  assert.equal(/neurogate-v6/.test(sw), false, 'old neurogate-v6 cache name should be gone');
   assert.match(sw, /const CACHE_PREFIX = 'neurogate-';/, 'cache prefix scoping should be preserved');
   assert.match(sw, /key\.startsWith\(CACHE_PREFIX\) && key !== CACHE_VERSION/, 'scoped cleanup of old neurogate caches should be preserved');
 });
@@ -1715,4 +1715,50 @@ test('slider tracks use the tested control border color across rendering engines
     const rule = css.slice(css.indexOf(track)).split('}')[0];
     assert.match(rule, /background: var\(--line-strong\)/);
   }
+});
+
+test('P1: --line border token meets WCAG 1.4.11 3.0:1 against bg and panel surfaces in both themes', () => {
+  const css = readFileSync(join(root, 'styles.css'), 'utf8');
+  const channel = (hex, index) => parseInt(hex.slice(index, index + 2), 16) / 255;
+  const linear = (value) => value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+  const luminance = (hex) => {
+    const r = linear(channel(hex, 1));
+    const g = linear(channel(hex, 3));
+    const b = linear(channel(hex, 5));
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const ratio = (foreground, background) => {
+    const first = luminance(foreground);
+    const second = luminance(background);
+    return (Math.max(first, second) + 0.05) / (Math.min(first, second) + 0.05);
+  };
+  const token = (block, name) => block.match(new RegExp(`--${name}: (#[0-9a-fA-F]{6})`))[1];
+  const rootBlock = css.match(/:root \{([\s\S]*?)\n\}/)[1];
+  const darkBlock = css.match(/html\[data-theme="dark"] \{([\s\S]*?)\n\}/)[1];
+  for (const [themeName, block] of [['light', rootBlock], ['dark', darkBlock]]) {
+    for (const surface of ['bg', 'surface', 'surface-2']) {
+      const lineRatio = ratio(token(block, 'line'), token(block, surface));
+      assert.ok(lineRatio >= 3.0, `${themeName} --line on ${surface} is ${lineRatio.toFixed(2)}:1, below 3.0:1`);
+    }
+    for (const surface of ['bg', 'surface', 'surface-2']) {
+      const strongRatio = ratio(token(block, 'line-strong'), token(block, surface));
+      assert.ok(strongRatio >= 3.0, `${themeName} --line-strong on ${surface} is ${strongRatio.toFixed(2)}:1, below 3.0:1`);
+    }
+  }
+});
+
+test('P2: Izhikevich voltage plot carries a visible spike-apex disclosure note', () => {
+  const html = readFileSync(join(root, 'index.html'), 'utf8');
+  const js = readFileSync(join(root, 'app.js'), 'utf8');
+  assert.match(html, /id="izhPlotNote" class="formula-note" hidden>Spike peaks are drawn at \+30 mV for display; the underlying state array stores the post-reset value\.</, 'index.html should carry the disclosure note');
+  assert.match(js, /izhPlotNote: \$\('izhPlotNote'\)/, 'app.js should reference the note element');
+  assert.match(js, /dom\.izhPlotNote\.hidden = false;/, 'Izhikevich bench should show the note');
+  assert.match(js, /dom\.izhPlotNote\.hidden = true;/, 'HH bench should hide the note');
+  // The note must sit inside the voltage plot panel, after the plot container, not under the heading.
+  const panelStart = html.indexOf('aria-labelledby="voltagePlotTitle"');
+  const plotDiv = html.indexOf('<div id="voltagePlot"', panelStart);
+  const notePos = html.indexOf('id="izhPlotNote"', panelStart);
+  const panelEnd = html.indexOf('</article>', panelStart);
+  assert.ok(panelStart !== -1 && plotDiv !== -1 && notePos !== -1 && panelEnd !== -1, 'all anchors present');
+  assert.ok(plotDiv < notePos && notePos < panelEnd, 'note sits between the plot div and the end of the panel');
 });

@@ -101,6 +101,7 @@ const dom = {
   voltagePlotTitle: $('voltagePlotTitle'),
   voltageMeta: $('voltageMeta'),
   voltagePlot: $('voltagePlot'),
+  izhPlotNote: $('izhPlotNote'),
   statePlotTitle: $('statePlotTitle'),
   stateMeta: $('stateMeta'),
   statePlot: $('statePlot'),
@@ -600,6 +601,7 @@ function renderHHBench() {
   dom.restingLabel.textContent = 'Resting potential';
   dom.peakLabel.textContent = 'Peak voltage';
   dom.undershootLabel.textContent = 'Undershoot (post-peak minimum)';
+  dom.izhPlotNote.hidden = true;
   dom.voltagePlotTitle.textContent = 'Hodgkin-Huxley membrane voltage';
   dom.voltageMeta.textContent = `RK4, ${sim.dt.toFixed(3)} ms step`;
   dom.statePlotTitle.textContent = 'Gating variables';
@@ -655,6 +657,7 @@ function renderIzhBench() {
     current: appState.izh.current
   });
   appState.lastIzh = sim;
+  dom.izhPlotNote.hidden = false;
   dom.voltagePlotTitle.textContent = `${IZHIKEVICH_REGIMES[appState.izh.regime].label} membrane voltage`;
   dom.voltageMeta.textContent = `2-ODE cortical model, ${sim.dt.toFixed(3)} ms step`;
   dom.statePlotTitle.textContent = 'Recovery variable';

@@ -7,8 +7,8 @@
   --surface-3: #dedbcf;
   --text: #17211f;
   --muted: #5f6f6a;
-  --line: #c6cec7;
-  --line-strong: #71837b;
+  --line: #75877c;
+  --line-strong: #5f7268;
   --accent: #007d73;
   --accent-strong: #005f59;
   --accent-contrast: #ffffff;
@@ -35,8 +35,8 @@ html[data-theme="dark"] {
   --surface-3: #233138;
   --text: #edf5f2;
   --muted: #9fb3ad;
-  --line: #314249;
-  --line-strong: #56707a;
+  --line: #5c7682;
+  --line-strong: #708a96;
   --accent: #47d5c5;
   --accent-strong: #8ae9dc;
   --accent-contrast: #0d1214;

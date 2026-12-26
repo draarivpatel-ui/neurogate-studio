@@ -80,7 +80,7 @@ All waveforms and spike trains in NeuroGate Studio are synthetic teaching signal
 
 ## Two-minute Demo Walkthrough
 
-Open the application and select Run Guided Demo. A healthy neuron fires, TTX blocks 88% of sodium channels (120 set -> 14.4 mS/cm^2 effective), and the spikes stop. Both networks then train, and the page moves to the noise test, where each result is a mean and range over five seeds.
+Open the application and select Show me. A healthy neuron fires, TTX blocks 88% of sodium channels (120 set -> 14.4 mS/cm^2 effective), and the spikes stop. Both networks then train, and the page moves to the noise test, where each result is a mean and range over five seeds.
 
 After the guided demo, use the Hodgkin-Huxley current slider. Watch membrane voltage spike, then change the preset to TTX (88% Na+ block). The slider readout shows the effective conductance drop from 120 to 14.4 mS/cm^2 and the spike disappears. Return to Healthy and inspect the gating plot to see sodium activation, sodium inactivation, and potassium activation move on different timescales.
 

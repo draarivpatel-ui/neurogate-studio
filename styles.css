@@ -279,12 +279,25 @@ p {
   background: var(--surface);
 }
 
+.hero-band {
+  padding-top: 20px;
+}
+
+.hero-headline {
+  max-width: 85ch;
+  color: var(--text);
+  font-size: 1.05rem;
+  font-weight: 650;
+  line-height: 1.45;
+  text-wrap: pretty;
+}
+
 .start-row {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 12px 20px;
-  padding-top: 18px;
+  padding-top: 14px;
 }
 
 .demo-button {

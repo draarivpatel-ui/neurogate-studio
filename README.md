@@ -22,7 +22,7 @@ This is intended use. The project has not been tested in a classroom, and it mak
 
 ## Guided demo
 
-Select **Run Guided Demo** at the top of the page. It blocks sodium channels in a healthy neuron, trains both networks, and ends on the noise test. Your own neuron settings are restored after the first step.
+Select **Show me** at the top of the page. It blocks sodium channels in a healthy neuron, trains both networks, and ends on the noise test. Your own neuron settings are restored after the first step.
 
 ## Run the application
 

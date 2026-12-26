@@ -1657,6 +1657,9 @@ function wireEvents() {
 }
 
 function initialize() {
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('sw.js').catch(() => {});
+  }
   loadSettings();
   syncControlsFromState();
   wireEvents();

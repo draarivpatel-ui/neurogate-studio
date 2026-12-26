@@ -943,15 +943,18 @@ function pause(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-function setDemoBarOpen(open, inline = false) {
+function setDemoBarOpen(open) {
   dom.demoBar.hidden = !open;
-  dom.demoBar.classList.toggle('inline-result', inline);
-  document.body.classList.toggle('demo-bar-open', open && !inline);
 }
 
 function showDemoStep(message, target) {
   dom.demoText.textContent = message;
-  setDemoBarOpen(true, target === dom.noiseTest);
+  if (target) {
+    // Render the bar in flow inside the narrated panel so it never covers controls or plots.
+    if (target === dom.noiseTest) dom.noiseTest.insertBefore(dom.demoBar, dom.noiseSweepPlot);
+    else target.appendChild(dom.demoBar);
+  }
+  setDemoBarOpen(true);
   dom.demoClose.hidden = true;
   announce(message);
   if (target) target.scrollIntoView({ block: 'start' });
@@ -1157,6 +1160,9 @@ function renderConfusionMatrix(container, matrix, title) {
   container.appendChild(heading);
   const table = document.createElement('table');
   table.className = 'confusion-table';
+  const caption = document.createElement('caption');
+  caption.textContent = `${title} predictions on the held-out test set. Rows are the actual class, columns are the predicted class.`;
+  table.appendChild(caption);
   const thead = document.createElement('thead');
   const headRow = document.createElement('tr');
   const corner = document.createElement('th');

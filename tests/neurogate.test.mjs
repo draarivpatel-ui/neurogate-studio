@@ -1603,12 +1603,19 @@ test('AUDIT FIX 3: channel-group feature variables are named for channel slicing
   assert.ok(sample.features.every(Number.isFinite));
 });
 
-test('Only floating demo steps reserve space below the plots', () => {
+test('AUDIT FIX 4: demo bar renders in flow inside the narrated panel so it never overlaps content', () => {
   const js = readFileSync(join(root, 'app.js'), 'utf8');
   const css = readFileSync(join(root, 'styles.css'), 'utf8');
-  assert.match(js, /document\.body\.classList\.toggle\('demo-bar-open', open && !inline\)/, 'app.js should toggle the demo-bar-open body class');
-  assert.match(js, /function setDemoBarOpen\(open, inline = false\)/, 'app.js should define setDemoBarOpen');
-  assert.match(css, /body\.demo-bar-open main \{[\s\S]*?padding-bottom: 112px;/, 'styles.css should add bottom padding on main when the demo bar is open');
+  assert.match(js, /function setDemoBarOpen\(open\)/, 'app.js should define setDemoBarOpen without a floating mode');
+  assert.match(js, /target\.appendChild\(dom\.demoBar\)/, 'steps 1-2 should move the bar into the narrated panel');
+  assert.match(js, /dom\.noiseTest\.insertBefore\(dom\.demoBar, dom\.noiseSweepPlot\)/, 'step 3 should keep the bar under the noise test heading');
+  assert.equal(/demo-bar-open/.test(js), false, 'the floating demo-bar-open body class should be gone from app.js');
+  assert.equal(/demo-bar-open/.test(css), false, 'the floating demo-bar-open padding rule should be gone from styles.css');
+  assert.equal(/inline-result/.test(js), false, 'the inline-result modifier should be gone from app.js');
+  assert.equal(/inline-result/.test(css), false, 'the inline-result modifier should be gone from styles.css');
+  const barRule = css.slice(css.indexOf('.demo-bar {')).split('}')[0];
+  assert.doesNotMatch(barRule, /position: fixed/, 'the demo bar should no longer be position: fixed');
+  assert.doesNotMatch(barRule, /position: absolute/, 'the demo bar should no longer be position: absolute');
 });
 
 test('AUDIT FIX 5: 30 dB baseline is labeled near-clean, not simply Clean', () => {
@@ -1623,12 +1630,51 @@ test('AUDIT FIX 5: 30 dB baseline is labeled near-clean, not simply Clean', () =
   assert.equal(js.includes("['ANN clean accuracy'"), false, 'old report label should be gone');
 });
 
-test('AUDIT FIX 6: service worker cache is bumped to neurogate-v5 with scoped cleanup preserved', () => {
+test('AUDIT FIX 6: service worker cache is bumped to neurogate-v6 with scoped cleanup preserved', () => {
   const sw = readFileSync(join(root, 'sw.js'), 'utf8');
-  assert.match(sw, /const CACHE_VERSION = 'neurogate-v5';/, 'cache version should be neurogate-v5');
-  assert.equal(/neurogate-v4/.test(sw), false, 'old neurogate-v4 cache name should be gone');
+  assert.match(sw, /const CACHE_VERSION = 'neurogate-v6';/, 'cache version should be neurogate-v6');
+  assert.equal(/neurogate-v5/.test(sw), false, 'old neurogate-v5 cache name should be gone');
   assert.match(sw, /const CACHE_PREFIX = 'neurogate-';/, 'cache prefix scoping should be preserved');
   assert.match(sw, /key\.startsWith\(CACHE_PREFIX\) && key !== CACHE_VERSION/, 'scoped cleanup of old neurogate caches should be preserved');
+});
+
+test('AUDIT FIX 7: service worker caches only the app shell and falls back to index.html for offline navigations', () => {
+  const sw = readFileSync(join(root, 'sw.js'), 'utf8');
+  assert.match(sw, /event\.request\.mode === 'navigate'/, 'navigations should be handled in their own branch');
+  assert.match(sw, /ignoreSearch: true/, 'navigation cache match should ignore the query string');
+  assert.match(sw, /cache\.match\('index\.html'\)/, 'offline navigations should fall back to the cached index.html');
+  assert.match(sw, /url\.origin !== self\.location\.origin/, 'cross-origin GETs should not be intercepted');
+  assert.match(sw, /APP_SHELL_PATHS\.has\(url\.pathname\)/, 'runtime caching should be restricted to app shell paths');
+  assert.match(sw, /caches\.open\(CACHE_VERSION\)/, 'cache lookups should be scoped to the current cache version');
+  assert.equal(/caches\.match\(/.test(sw), false, 'the unscoped global caches.match should be gone');
+});
+
+test('AUDIT FIX 8: phone breakpoint raises every interactive control to a 44px touch target', () => {
+  const css = readFileSync(join(root, 'styles.css'), 'utf8');
+  const mobile = css.slice(css.indexOf('@media (max-width: 820px)'), css.indexOf('@media (forced-colors: active)'));
+  assert.match(mobile, /\.header-actions \.button \{[\s\S]*?min-height: 44px;/, 'header buttons should be at least 44px tall');
+  assert.match(mobile, /\.primary-nav a \{[\s\S]*?min-height: 44px;/, 'nav links should be at least 44px tall');
+  assert.match(mobile, /\.button \{[\s\S]*?min-height: 44px;/, 'buttons should be at least 44px tall');
+  assert.match(mobile, /select \{[\s\S]*?min-height: 44px;/, 'selects should be at least 44px tall');
+  assert.match(mobile, /input\[type="range"\] \{[\s\S]*?height: 44px;/, 'range inputs should have a 44px touch area');
+  assert.match(mobile, /\.segmented-control span \{[\s\S]*?min-height: 44px;/, 'segmented options should be at least 44px tall');
+  assert.match(mobile, /\.note-block summary \{[\s\S]*?min-height: 44px;/, 'disclosure summaries should be at least 44px tall');
+  assert.equal(/min-height: 34px/.test(mobile), false, 'the old 34px header button height should be gone');
+  // The visual slider track stays thin and centered inside the taller touch area.
+  for (const track of ['::-webkit-slider-runnable-track', '::-moz-range-track']) {
+    const rule = css.slice(css.indexOf(track)).split('}')[0];
+    assert.match(rule, /height: 6px;/, 'the visual track should stay 6px tall');
+  }
+});
+
+test('AUDIT FIX 9: confusion matrices carry a descriptive caption', () => {
+  const js = readFileSync(join(root, 'app.js'), 'utf8');
+  const render = js.slice(js.indexOf('function renderConfusionMatrix('), js.indexOf('function renderZeroAblationSensitivity('));
+  assert.match(render, /document\.createElement\('caption'\)/, 'renderConfusionMatrix should build a caption element');
+  assert.match(render, /caption\.textContent = `\$\{title\} predictions on the held-out test set\./, 'caption should describe the matrix');
+  assert.match(render, /table\.appendChild\(caption\)/, 'caption should be attached to the table');
+  const css = readFileSync(join(root, 'styles.css'), 'utf8');
+  assert.match(css, /\.confusion-table caption \{/, 'styles.css should style the confusion table caption');
 });
 
 test('demo compares measured noise accuracy with the separately labeled near-clean energy estimate', () => {
@@ -1645,8 +1691,9 @@ test('guided noise results precede the method and keep keyboard focus at the evi
   const js = readFileSync(join(root, 'app.js'), 'utf8');
   const css = readFileSync(join(root, 'styles.css'), 'utf8');
   assert.match(html, /id="noiseTestTitle" tabindex="-1">Noise test<\/h3>\s*<div id="demoBar"/);
-  assert.match(js, /setDemoBarOpen\(true, target === dom\.noiseTest\)/);
-  assert.match(css, /\.demo-bar\.inline-result\s*\{[^}]*position: static/);
+  assert.match(js, /dom\.noiseTest\.insertBefore\(dom\.demoBar, dom\.noiseSweepPlot\)/);
+  const barRule = css.slice(css.indexOf('.demo-bar {')).split('}')[0];
+  assert.equal(/position: fixed/.test(barRule), false, 'demo bar should render in flow, not fixed');
   assert.match(html, /id="noiseSweepPlot"[^>]*><\/div>\s*<div id="noiseResult"><\/div>\s*<p [^>]*id="noiseMethod"/);
   assert.match(js, /table\.setAttribute\('aria-describedby', 'noiseMethod'\)/);
   assert.match(js, /caption\.textContent = `Mean and range over \$\{rows\[0\]\.runs\.length\} noise seeds\.`/);

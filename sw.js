@@ -1,4 +1,4 @@
-const CACHE_VERSION = 'neurogate-v5';
+const CACHE_VERSION = 'neurogate-v6';
 const CACHE_PREFIX = 'neurogate-';
 const APP_SHELL = [
   './',
@@ -13,6 +13,9 @@ const APP_SHELL = [
   'src/settings_schema.js',
   'src/settings_store.js'
 ];
+const APP_SHELL_PATHS = new Set(
+  APP_SHELL.map((path) => new URL(path, self.registration.scope).pathname)
+);
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -34,15 +37,35 @@ self.addEventListener('activate', (event) => {
 
 self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') return;
+  const url = new URL(event.request.url);
+  if (event.request.mode === 'navigate') {
+    // Navigations keep working offline for any query string: serve the cached shell
+    // ignoring the search, and fall back to the cached index.html when offline.
+    event.respondWith(
+      caches.open(CACHE_VERSION).then((cache) =>
+        cache.match(event.request, { ignoreSearch: true }).then((cached) => {
+          if (cached) return cached;
+          return fetch(event.request).catch(() =>
+            cache.match('index.html').then((fallback) => fallback || Response.error())
+          );
+        })
+      )
+    );
+    return;
+  }
+  // Only same-origin app shell files are intercepted; every other GET uses the network directly.
+  if (url.origin !== self.location.origin || !APP_SHELL_PATHS.has(url.pathname)) return;
   event.respondWith(
-    caches.match(event.request).then((cached) => {
-      if (cached) return cached;
-      return fetch(event.request).then((response) => {
-        if (!response.ok) return response;
-        const copy = response.clone();
-        caches.open(CACHE_VERSION).then((cache) => cache.put(event.request, copy));
-        return response;
-      });
-    })
+    caches.open(CACHE_VERSION).then((cache) =>
+      cache.match(event.request).then((cached) => {
+        if (cached) return cached;
+        return fetch(event.request).then((response) => {
+          if (!response.ok) return response;
+          const copy = response.clone();
+          cache.put(event.request, copy);
+          return response;
+        });
+      })
+    )
   );
 });

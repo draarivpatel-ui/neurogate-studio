@@ -311,40 +311,20 @@ p {
   font-size: 0.84rem;
 }
 
+/* The bar renders in flow inside the narrated panel so it never covers controls or plots. */
 .demo-bar {
-  position: fixed;
-  z-index: 25;
-  left: 50%;
-  bottom: 16px;
-  transform: translateX(-50%);
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
-  width: min(760px, calc(100% - 20px));
+  gap: 10px;
+  margin-top: 10px;
   border: 1px solid var(--accent);
   border-radius: 12px;
-  padding: 12px 16px;
-  background: var(--surface);
-  box-shadow: var(--shadow);
-  font-weight: 650;
-}
-
-/* The final comparison stays with the table so it never covers a result. */
-.demo-bar.inline-result {
-  position: static;
-  width: 100%;
-  transform: none;
-  margin-top: 10px;
   padding: 10px 12px;
-  gap: 10px;
+  background: var(--surface);
   font-size: 0.875rem;
+  font-weight: 650;
   line-height: 1.4;
-  box-shadow: none;
-}
-
-body.demo-bar-open main {
-  padding-bottom: 112px;
 }
 
 .boundary strong {
@@ -899,6 +879,14 @@ code {
   font-variant-numeric: tabular-nums;
 }
 
+.confusion-table caption {
+  color: var(--muted);
+  font-size: 0.8rem;
+  font-weight: 720;
+  text-align: left;
+  padding-bottom: 7px;
+}
+
 .confusion-table th,
 .confusion-table td {
   border: 1px solid var(--line);
@@ -1093,9 +1081,6 @@ code {
   }
 
   .demo-bar {
-    bottom: 10px;
-    gap: 10px;
-    padding: 10px 12px;
     font-size: 0.88rem;
   }
 
@@ -1106,7 +1091,7 @@ code {
 
   .header-actions .button {
     min-width: 0;
-    min-height: 34px;
+    min-height: 44px;
     flex: 1 1 31%;
     padding: 6px 8px;
     font-size: 0.86rem;
@@ -1114,8 +1099,33 @@ code {
   }
 
   .primary-nav a {
+    display: inline-flex;
+    min-height: 44px;
+    align-items: center;
     padding: 6px 8px;
     font-size: 0.86rem;
+  }
+
+  /* Phone touch targets meet the 44px bar; the range track stays a centered 6px visual. */
+  .button {
+    min-height: 44px;
+  }
+
+  select {
+    min-height: 44px;
+  }
+
+  input[type="range"] {
+    height: 44px;
+  }
+
+  .segmented-control span {
+    min-height: 44px;
+  }
+
+  .note-block summary {
+    min-height: 44px;
+    padding-block: 10px;
   }
 
   .panel-heading {

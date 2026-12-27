@@ -551,29 +551,29 @@ function updateControlReadouts() {
   const naChangePct = Math.round((preset.naFactor - 1) * 100);
   const kChangePct = Math.round((preset.kFactor - 1) * 100);
 
-  dom.iExtValue.textContent = `${Number(appState.hh.iExt).toFixed(1)} uA/cm^2`;
+  dom.iExtValue.textContent = `${Number(appState.hh.iExt).toFixed(1)} µA/cm²`;
 
   if (preset.naFactor !== 1) {
     const direction = preset.naFactor < 1 ? 'block' : 'increase';
     const pct = Math.abs(preset.naFactor < 1 ? naBlockPct : naChangePct);
-    dom.gNaValue.textContent = `${Number(appState.hh.gNa).toFixed(0)} set -> ${effectiveGNa.toFixed(1)} mS/cm^2 effective (${pct}% Na+ ${direction})`;
+    dom.gNaValue.textContent = `${Number(appState.hh.gNa).toFixed(0)} set -> ${effectiveGNa.toFixed(1)} mS/cm² effective (${pct}% Na+ ${direction})`;
   } else {
-    dom.gNaValue.textContent = `${Number(appState.hh.gNa).toFixed(0)} mS/cm^2`;
+    dom.gNaValue.textContent = `${Number(appState.hh.gNa).toFixed(0)} mS/cm²`;
   }
 
   if (preset.kFactor !== 1) {
     const direction = preset.kFactor < 1 ? 'block' : 'increase';
     const pct = Math.abs(preset.kFactor < 1 ? kBlockPct : kChangePct);
-    dom.gKValue.textContent = `${Number(appState.hh.gK).toFixed(1)} set -> ${effectiveGK.toFixed(1)} mS/cm^2 effective (${pct}% K+ ${direction})`;
+    dom.gKValue.textContent = `${Number(appState.hh.gK).toFixed(1)} set -> ${effectiveGK.toFixed(1)} mS/cm² effective (${pct}% K+ ${direction})`;
   } else {
-    dom.gKValue.textContent = `${Number(appState.hh.gK).toFixed(1)} mS/cm^2`;
+    dom.gKValue.textContent = `${Number(appState.hh.gK).toFixed(1)} mS/cm²`;
   }
 
   if (preset.leakFactor !== 1) {
     const pct = Math.round((1 - preset.leakFactor) * 100);
-    dom.gLValue.textContent = `${Number(appState.hh.gL).toFixed(2)} set -> ${effectiveGL.toFixed(2)} mS/cm^2 effective (${pct}% leak reduction)`;
+    dom.gLValue.textContent = `${Number(appState.hh.gL).toFixed(2)} set -> ${effectiveGL.toFixed(2)} mS/cm² effective (${pct}% leak reduction)`;
   } else {
-    dom.gLValue.textContent = `${Number(appState.hh.gL).toFixed(2)} mS/cm^2`;
+    dom.gLValue.textContent = `${Number(appState.hh.gL).toFixed(2)} mS/cm²`;
   }
 
   dom.q10Value.textContent = `${Number(appState.hh.q10).toFixed(2)}x rate`;
@@ -640,7 +640,7 @@ function renderHHBench() {
     color: themeVar('--accent'),
     points: curve.map((row) => ({ x: row.current, y: row.rateHz }))
   }], {
-    xLabel: 'injected current (uA/cm^2)',
+    xLabel: 'injected current (µA/cm²)',
     yLabel: 'rate (Hz)',
     includeZero: true,
     ariaTitle: 'Hodgkin-Huxley firing rate curve',
@@ -994,7 +994,7 @@ async function runGuidedDemo() {
     appState.hh.preset = 'ttx';
     syncControlsFromState();
     renderBiophysics();
-    showDemoStep(`Step 1 of 3. TTX blocks 88% of Na+ channels (120 -> 14.4 mS/cm^2 effective). Spikes went from ${healthySpikes} to ${appState.lastHH.spikeCount}.`, voltagePanel);
+    showDemoStep(`Step 1 of 3. TTX blocks 88% of Na+ channels (120 -> 14.4 mS/cm² effective). Spikes went from ${healthySpikes} to ${appState.lastHH.spikeCount}.`, voltagePanel);
     await pause(2800);
     restoreNeuron();
 

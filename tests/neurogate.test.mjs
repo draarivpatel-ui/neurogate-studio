@@ -133,7 +133,7 @@ test('HH spike train includes a hyperpolarization undershoot below rest', () => 
   assert.ok(sim.postPeakMin < -70, `undershoot ${sim.postPeakMin}`);
 });
 
-test('HH healthy preset produces repeated spikes at 10 uA/cm2', () => {
+test('HH healthy preset produces repeated spikes at 10 µA/cm²', () => {
   const sim = simulateHH({ iExt: 10, ...HH_PRESETS.healthy }, { duration: 90, dt: 0.01 });
   assert.ok(sim.spikeCount >= 4, `spike count ${sim.spikeCount}`);
 });
@@ -1177,10 +1177,16 @@ test('control, warning and print accent colors meet AA contrast', () => {
 
 const runtimeFiles = ['index.html', 'styles.css', 'app.js', 'src/biophysics.js', 'src/neuroai.js', 'src/plot_a11y.js', 'src/action_feedback.js', 'src/settings_store.js'];
 
-test('runtime source files are ASCII clean', () => {
+test('runtime source files are ASCII clean apart from the micro sign and superscript two unit symbols', () => {
+  // µ (U+00B5) and ² (U+00B2) are the only non-ASCII characters the UI renders; any other
+  // non-ASCII byte sequence, including UTF-8 mojibake, fails this check.
+  const allowedNonAscii = new Set([0x00b5, 0x00b2]);
   for (const file of runtimeFiles) {
     const text = readFileSync(join(root, file), 'utf8');
-    for (const char of text) assert.ok(char.charCodeAt(0) < 128, `${file} contains non-ASCII ${char.codePointAt(0)}`);
+    for (const char of text) {
+      const code = char.codePointAt(0);
+      assert.ok(code < 128 || allowedNonAscii.has(code), `${file} contains non-ASCII U+${code.toString(16)}`);
+    }
   }
 });
 
@@ -1630,10 +1636,10 @@ test('AUDIT FIX 5: 30 dB baseline is labeled near-clean, not simply Clean', () =
   assert.equal(js.includes("['ANN clean accuracy'"), false, 'old report label should be gone');
 });
 
-test('AUDIT FIX 6: service worker cache is bumped to neurogate-v8 with scoped cleanup preserved', () => {
+test('AUDIT FIX 6: service worker cache is bumped to neurogate-v9 with scoped cleanup preserved', () => {
   const sw = readFileSync(join(root, 'sw.js'), 'utf8');
-  assert.match(sw, /const CACHE_VERSION = 'neurogate-v8';/, 'cache version should be neurogate-v8');
-  assert.equal(/neurogate-v7/.test(sw), false, 'old neurogate-v7 cache name should be gone');
+  assert.match(sw, /const CACHE_VERSION = 'neurogate-v9';/, 'cache version should be neurogate-v9');
+  assert.equal(/neurogate-v8/.test(sw), false, 'old neurogate-v8 cache name should be gone');
   assert.match(sw, /const CACHE_PREFIX = 'neurogate-';/, 'cache prefix scoping should be preserved');
   assert.match(sw, /key\.startsWith\(CACHE_PREFIX\) && key !== CACHE_VERSION/, 'scoped cleanup of old neurogate caches should be preserved');
 });
@@ -1652,8 +1658,8 @@ test('AUDIT FIX 7: service worker caches only the app shell and falls back to in
 test('SW lifecycle: skipWaiting and clients.claim run inside waitUntil, cache.put is awaited, app-shell match ignores search', () => {
   const sw = readFileSync(join(root, 'sw.js'), 'utf8');
 
-  // Cache version is neurogate-v8.
-  assert.match(sw, /const CACHE_VERSION = 'neurogate-v8';/);
+  // Cache version is neurogate-v9.
+  assert.match(sw, /const CACHE_VERSION = 'neurogate-v9';/);
 
   // skipWaiting is chained inside install's event.waitUntil, never called bare.
   const installBlock = sw.slice(sw.indexOf("addEventListener('install'"), sw.indexOf("addEventListener('activate'"));
@@ -1791,4 +1797,46 @@ test('P2: Izhikevich voltage plot carries a visible spike-apex disclosure note',
   const panelEnd = html.indexOf('</article>', panelStart);
   assert.ok(panelStart !== -1 && plotDiv !== -1 && notePos !== -1 && panelEnd !== -1, 'all anchors present');
   assert.ok(plotDiv < notePos && notePos < panelEnd, 'note sits between the plot div and the end of the panel');
+});
+
+// Regression tests for the Command Center v9 text, unit symbol, and alignment fixes
+
+test('CC FIX 1: hero headline opens with a plain first sentence and keeps the honest energy numbers', () => {
+  const html = readFileSync(join(root, 'index.html'), 'utf8');
+  const headline = html.match(/<p class="hero-headline">([\s\S]*?)<\/p>/);
+  assert.ok(headline, 'hero headline exists');
+  const text = headline[1];
+  assert.ok(
+    text.startsWith("Break a neuron's ion channels, watch it stop firing, and see when a spiking network saves energy and when it loses accuracy."),
+    'headline should open with the plain first sentence'
+  );
+  for (const needle of [
+    '1.79x more total operations',
+    '2.85x lower modeled FP32 energy',
+    '0.9 pJ per spike event',
+    '4.6 pJ per dense multiply-accumulate',
+    'SNN',
+    'ANN'
+  ]) {
+    assert.ok(text.includes(needle), `headline should keep ${needle}`);
+  }
+  assert.equal(/SOPs at|MACs at/.test(text), false, 'jargon-first opener should be gone');
+});
+
+test('CC FIX 2: real micro and superscript unit symbols replace ASCII unit text in the UI sources', () => {
+  const html = readFileSync(join(root, 'index.html'), 'utf8');
+  const js = readFileSync(join(root, 'app.js'), 'utf8');
+  for (const [name, text] of [['index.html', html], ['app.js', js]]) {
+    assert.ok(text.includes('µA/cm²'), `${name} should render µA/cm²`);
+    assert.ok(text.includes('mS/cm²'), `${name} should render mS/cm²`);
+    for (const ascii of ['uA/cm^2', 'uA/cm2', 'mS/cm^2', 'mS/cm2']) {
+      assert.equal(text.includes(ascii), false, `${name} still contains ASCII ${ascii}`);
+    }
+  }
+});
+
+test('CC FIX 4: service worker cache version is neurogate-v9', () => {
+  const sw = readFileSync(join(root, 'sw.js'), 'utf8');
+  assert.match(sw, /const CACHE_VERSION = 'neurogate-v9';/);
+  assert.equal(/neurogate-v8/.test(sw), false, 'old neurogate-v8 cache name should be gone');
 });

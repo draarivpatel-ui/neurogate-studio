@@ -1,4 +1,4 @@
-const CACHE_VERSION = 'neurogate-v8';
+const CACHE_VERSION = 'neurogate-v9';
 const CACHE_PREFIX = 'neurogate-';
 const APP_SHELL = [
   './',

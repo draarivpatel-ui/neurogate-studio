@@ -52,7 +52,7 @@ The same modules run in the browser and under `node --test`. `src/biophysics.js`
 
 The SNN uses leaky integrate-and-fire hidden neurons over 24 simulation steps. Rate encoding uses a deterministic Bernoulli event stream, while latency encoding emits one early-or-late event per feature. Training optimizes the readout with deterministic cross-entropy; the hidden-layer update is a mean-field activity-gated heuristic, not surrogate-gradient backpropagation through time (BPTT) through discrete spikes.
 
-The test suite contains 159 deterministic tests. It verifies Hodgkin-Huxley resting potential, spike peak, undershoot, TTX blockade, RK4 convergence, Izhikevich regime differences, STDP causality and exponential decay, dataset reproducibility and separability, at least 85 percent held-out accuracy for both decoders, energy formula invariants, noise behavior, lesion monotonicity for the deterministic curve, accessibility landmarks, ASCII-clean source, and zero external asset or network references.
+The test suite contains 162 deterministic tests. It verifies Hodgkin-Huxley resting potential, spike peak, undershoot, TTX blockade, RK4 convergence, Izhikevich regime differences, STDP causality and exponential decay, dataset reproducibility and separability, at least 85 percent held-out accuracy for both decoders, energy formula invariants, noise behavior, lesion monotonicity for the deterministic curve, accessibility landmarks, clean source encoding (ASCII plus the µ and ² unit symbols), and zero external asset or network references.
 
 ## Challenges
 
@@ -88,9 +88,9 @@ All waveforms and spike trains in NeuroGate Studio are synthetic teaching signal
 
 ## Two-minute Demo Walkthrough
 
-Open the application and select Show me. A healthy neuron fires, TTX blocks 88% of sodium channels (120 set -> 14.4 mS/cm^2 effective), and the spikes stop. Both networks then train, and the page moves to the noise test, where each result is a mean and range over five seeds.
+Open the application and select Show me. A healthy neuron fires, TTX blocks 88% of sodium channels (120 set -> 14.4 mS/cm² effective), and the spikes stop. Both networks then train, and the page moves to the noise test, where each result is a mean and range over five seeds.
 
-After the guided demo, use the Hodgkin-Huxley current slider. Watch membrane voltage spike, then change the preset to TTX (88% Na+ block). The slider readout shows the effective conductance drop from 120 to 14.4 mS/cm^2 and the spike disappears. Return to Healthy and inspect the gating plot to see sodium activation, sodium inactivation, and potassium activation move on different timescales.
+After the guided demo, use the Hodgkin-Huxley current slider. Watch membrane voltage spike, then change the preset to TTX (88% Na+ block). The slider readout shows the effective conductance drop from 120 to 14.4 mS/cm² and the spike disappears. Return to Healthy and inspect the gating plot to see sodium activation, sodium inactivation, and potassium activation move on different timescales.
 
 Switch to Izhikevich. Compare Regular Spiking with Fast Spiking, then select Chattering and observe the clustered spikes. Scroll to the STDP panel and move the pairing offset from positive to negative. The curve crosses from potentiation into depression and the weight evolution reverses direction.
 

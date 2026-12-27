@@ -373,7 +373,8 @@ p {
 .bio-layout,
 .decoder-layout {
   display: grid;
-  grid-template-columns: minmax(250px, 300px) minmax(0, 1fr) minmax(250px, 310px);
+  /* The 320px control column keeps the longest label + readout pair (Potassium conductance) on one line. */
+  grid-template-columns: minmax(250px, 320px) minmax(0, 1fr) minmax(250px, 310px);
   gap: 16px;
   align-items: start;
 }

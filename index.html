@@ -34,7 +34,7 @@
 
   <main id="main" tabindex="-1">
     <div class="shell hero-band">
-      <p class="hero-headline">Spiking neurons compute with sparse event-driven accumulations (SOPs at 0.9 pJ each) instead of dense multiply-accumulates (MACs at 4.6 pJ each). In the default run the SNN fires 1.79x more total operations yet nets 2.85x lower modeled FP32 energy, while the ANN holds higher accuracy under noise.</p>
+      <p class="hero-headline">Break a neuron's ion channels, watch it stop firing, and see when a spiking network saves energy and when it loses accuracy. In the default run the SNN fires 1.79x more total operations (0.9 pJ per spike event vs. 4.6 pJ per dense multiply-accumulate) yet nets 2.85x lower modeled FP32 energy, while the ANN holds higher accuracy under noise.</p>
     </div>
     <div class="shell start-row">
       <button type="button" id="runDemo" class="button primary demo-button">Show me</button>
@@ -78,19 +78,19 @@
               </select>
             </div>
             <div class="slider-row">
-              <label for="iExt">Injected current <output id="iExtValue" for="iExt">10.0 uA/cm^2</output></label>
+              <label for="iExt">Injected current <output id="iExtValue" for="iExt">10.0 µA/cm²</output></label>
               <input id="iExt" type="range" min="0" max="30" step="0.5" value="10">
             </div>
             <div class="slider-row">
-              <label for="gNa">Sodium conductance <output id="gNaValue" for="gNa">120 mS/cm^2</output></label>
+              <label for="gNa">Sodium conductance <output id="gNaValue" for="gNa">120 mS/cm²</output></label>
               <input id="gNa" type="range" min="40" max="160" step="1" value="120">
             </div>
             <div class="slider-row">
-              <label for="gK">Potassium conductance <output id="gKValue" for="gK">36 mS/cm2</output></label>
+              <label for="gK">Potassium conductance <output id="gKValue" for="gK">36.0 mS/cm²</output></label>
               <input id="gK" type="range" min="10" max="60" step="0.5" value="36">
             </div>
             <div class="slider-row">
-              <label for="gL">Leak conductance <output id="gLValue" for="gL">0.30 mS/cm^2</output></label>
+              <label for="gL">Leak conductance <output id="gLValue" for="gL">0.30 mS/cm²</output></label>
               <input id="gL" type="range" min="0.1" max="1" step="0.01" value="0.3">
             </div>
             <div class="slider-row">

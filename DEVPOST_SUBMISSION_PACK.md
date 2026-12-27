@@ -28,13 +28,13 @@ NeuroAI often appears as two separate stories. In one story, neurons are beautif
 
 NeuroGate Studio is a zero-dependency browser laboratory that runs completely offline.
 
-The biophysics bench integrates the four-equation Hodgkin-Huxley model with RK4 and includes conductance sliders, a rate multiplier for gating kinetics, TTX (illustrative 88% Na+ conductance scaling) and TEA (illustrative 65% K+ conductance scaling) channel-blocker presets with explicit effective-conductance readouts, firing-rate curves, five Izhikevich cortical firing regimes, and an interactive STDP pairing window.
+The biophysics bench integrates the four-equation Hodgkin-Huxley model with RK4 and includes conductance sliders, a rate multiplier for gating kinetics, TTX (illustrative 88% Na+ conductance scaling) and TEA (illustrative 65% K+ conductance scaling) channel-blocker presets with explicit effective-conductance readouts, firing-rate curves, five Izhikevich cortical firing regimes, and an interactive STDP pairing window. A pharmacological dose-response panel sweeps TTX Na+ or TEA K+ block from 0 to 100 percent in 21 deterministic steps from the healthy baseline and marks the first dose that silences the neuron.
 
 The decoding bench generates deterministic synthetic neural waveforms and spike trains for four educational classes: Alpha Rest, Sleep Spindle, Motor Imagery, and Rhythmic Spike-Wave. It trains a leaky integrate-and-fire spiking neural network and a conventional ReLU MLP side by side in the browser. A visible pipeline strip shows the true signal path: Recorded Signal (24-neuron population) -> 10 Summary Features -> Rate- or Latency-Encoded Input Spikes -> SNN Hidden Raster, with each stage rendered as its own raster plot. Visitors can inspect training loss, held-out accuracy, confusion matrices, spike rasters, zero-ablation feature sensitivity across all 32 test samples (4 classes), noise robustness, and an idealized FP32 event-driven hardware energy estimate that shows its operation counts, assumed costs, and omitted costs. One button runs a guided demo from a sodium block to training to the noise test.
 
 The lesion sandbox silences up to 60 percent of hidden neurons in both models. Accuracy curves, raster plots, and attribution maps update live, making redundancy and fragility visible instead of abstract.
 
-The application includes dark and light themes, keyboard-accessible controls, ARIA live updates, local persistence, URL state bookmarks, print-friendly reporting, and deterministic JSON export.
+The application includes dark and light themes, keyboard-accessible controls, ARIA live updates, local persistence, URL state bookmarks, print-friendly reporting, `#sim=` share links that restore the exact experiment state, a one-page print lab sheet, and deterministic JSON export.
 
 ## Potential Impact
 
@@ -52,7 +52,7 @@ The same modules run in the browser and under `node --test`. `src/biophysics.js`
 
 The SNN uses leaky integrate-and-fire hidden neurons over 24 simulation steps. Rate encoding uses a deterministic Bernoulli event stream, while latency encoding emits one early-or-late event per feature. Training optimizes the readout with deterministic cross-entropy; the hidden-layer update is a mean-field activity-gated heuristic, not surrogate-gradient backpropagation through time (BPTT) through discrete spikes.
 
-The test suite contains 162 deterministic tests. It verifies Hodgkin-Huxley resting potential, spike peak, undershoot, TTX blockade, RK4 convergence, Izhikevich regime differences, STDP causality and exponential decay, dataset reproducibility and separability, at least 85 percent held-out accuracy for both decoders, energy formula invariants, noise behavior, lesion monotonicity for the deterministic curve, accessibility landmarks, clean source encoding (ASCII plus the µ and ² unit symbols), and zero external asset or network references.
+The test suite contains 190 deterministic tests. It verifies Hodgkin-Huxley resting potential, spike peak, undershoot, TTX blockade, RK4 convergence, Izhikevich regime differences, STDP causality and exponential decay, dataset reproducibility and separability, at least 85 percent held-out accuracy for both decoders, energy formula invariants, noise behavior, lesion monotonicity for the deterministic curve, accessibility landmarks, clean source encoding (ASCII plus the µ and ² unit symbols), and zero external asset or network references.
 
 ## Challenges
 

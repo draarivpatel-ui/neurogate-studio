@@ -1278,7 +1278,7 @@ test('guided demo is the only primary button and the title has no line under it'
   assert.match(html, /<\/h1>\s*<div class="header-actions"/);
 });
 
-test('documents cover impact, the live demo, AI disclosure, and contain no em or en dashes', () => {
+test('documents cover impact, the live demo, AI disclosure, the current test count, and contain no em or en dashes', () => {
   for (const file of ['README.md', 'DEVPOST_SUBMISSION_PACK.md']) {
     const text = readFileSync(join(root, file), 'utf8');
     assert.match(text, /^## Potential Impact$/m);
@@ -1288,6 +1288,11 @@ test('documents cover impact, the live demo, AI disclosure, and contain no em or
     assert.match(text, /AI coding assistance under human direction/);
     assert.equal(/[Dd]evin|[Cc]laude|[Oo]pus|[Ss][Ww][Ee]-2/.test(text), false, `${file} contains a model name`);
     assert.equal(/[\u2013\u2014]/.test(text), false, `${file} contains a dash`);
+    assert.match(text, /190 deterministic tests/, `${file} should cite the current 190 test count`);
+    assert.equal(/162 deterministic tests/.test(text), false, `${file} still cites the stale 162 test count`);
+    assert.match(text, /dose-response/, `${file} should mention the dose-response curves`);
+    assert.match(text, /#sim=/, `${file} should mention the #sim= share links`);
+    assert.match(text, /lab sheet/, `${file} should mention the print lab sheet`);
   }
 });
 
@@ -1654,10 +1659,10 @@ test('AUDIT FIX 5: 30 dB baseline is labeled near-clean, not simply Clean', () =
   assert.equal(js.includes("['ANN clean accuracy'"), false, 'old report label should be gone');
 });
 
-test('AUDIT FIX 6: service worker cache is bumped to neurogate-v10 with scoped cleanup preserved', () => {
+test('AUDIT FIX 6: service worker cache is bumped to neurogate-v11 with scoped cleanup preserved', () => {
   const sw = readFileSync(join(root, 'sw.js'), 'utf8');
-  assert.match(sw, /const CACHE_VERSION = 'neurogate-v10';/, 'cache version should be neurogate-v10');
-  assert.equal(/neurogate-v9/.test(sw), false, 'old neurogate-v9 cache name should be gone');
+  assert.match(sw, /const CACHE_VERSION = 'neurogate-v11';/, 'cache version should be neurogate-v11');
+  assert.equal(/neurogate-v10/.test(sw), false, 'old neurogate-v10 cache name should be gone');
   assert.match(sw, /const CACHE_PREFIX = 'neurogate-';/, 'cache prefix scoping should be preserved');
   assert.match(sw, /key\.startsWith\(CACHE_PREFIX\) && key !== CACHE_VERSION/, 'scoped cleanup of old neurogate caches should be preserved');
 });
@@ -1676,8 +1681,8 @@ test('AUDIT FIX 7: service worker caches only the app shell and falls back to in
 test('SW lifecycle: skipWaiting and clients.claim run inside waitUntil, cache.put is awaited, app-shell match ignores search', () => {
   const sw = readFileSync(join(root, 'sw.js'), 'utf8');
 
-  // Cache version is neurogate-v10.
-  assert.match(sw, /const CACHE_VERSION = 'neurogate-v10';/);
+  // Cache version is neurogate-v11.
+  assert.match(sw, /const CACHE_VERSION = 'neurogate-v11';/);
 
   // skipWaiting is chained inside install's event.waitUntil, never called bare.
   const installBlock = sw.slice(sw.indexOf("addEventListener('install'"), sw.indexOf("addEventListener('activate'"));
@@ -1714,6 +1719,11 @@ test('AUDIT FIX 8: phone breakpoint raises every interactive control to a 44px t
   assert.match(mobile, /\.segmented-control span \{[\s\S]*?min-height: 44px;/, 'segmented options should be at least 44px tall');
   assert.match(mobile, /\.note-block summary \{[\s\S]*?min-height: 44px;/, 'disclosure summaries should be at least 44px tall');
   assert.equal(/min-height: 34px/.test(mobile), false, 'the old 34px header button height should be gone');
+  // v11: anchor targets clear the three-row phone header (about 321px at 390px wide).
+  assert.match(mobile, /\.bench-section \{[\s\S]*?scroll-margin-top: 340px;/, 'mobile bench sections should clear the sticky header');
+  assert.match(mobile, /\.plot-panel,\s*\.result-block \{[\s\S]*?scroll-margin-top: 340px;/, 'mobile plot panels should clear the sticky header');
+  assert.equal(/scroll-margin-top: 190px/.test(mobile), false, 'the stale 190px mobile scroll margin should be gone');
+  assert.equal(/scroll-margin-top: 205px/.test(mobile), false, 'the stale 205px mobile scroll margin should be gone');
   // The visual slider track stays thin and centered inside the taller touch area.
   for (const track of ['::-webkit-slider-runnable-track', '::-moz-range-track']) {
     const rule = css.slice(css.indexOf(track)).split('}')[0];
@@ -1853,10 +1863,10 @@ test('CC FIX 2: real micro and superscript unit symbols replace ASCII unit text 
   }
 });
 
-test('CC FIX 4: service worker cache version is neurogate-v10', () => {
+test('CC FIX 4: service worker cache version is neurogate-v11', () => {
   const sw = readFileSync(join(root, 'sw.js'), 'utf8');
-  assert.match(sw, /const CACHE_VERSION = 'neurogate-v10';/);
-  assert.equal(/neurogate-v9/.test(sw), false, 'old neurogate-v9 cache name should be gone');
+  assert.match(sw, /const CACHE_VERSION = 'neurogate-v11';/);
+  assert.equal(/neurogate-v10/.test(sw), false, 'old neurogate-v10 cache name should be gone');
 });
 
 // NeuroGate Studio v10: dose-response sweep, #sim= share links, and print lab sheet.

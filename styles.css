@@ -1153,14 +1153,16 @@ code {
     order: -1;
   }
 
+  /* The v10 header wraps to three button rows on phones (about 321px at 390px wide),
+     so anchor targets need 340px of clearance below the sticky header. */
   .bench-section {
     padding-block: 22px 26px;
-    scroll-margin-top: 190px;
+    scroll-margin-top: 340px;
   }
 
   .plot-panel,
   .result-block {
-    scroll-margin-top: 205px;
+    scroll-margin-top: 340px;
   }
 
   .demo-bar {

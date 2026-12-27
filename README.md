@@ -46,7 +46,7 @@ cd neurogate-studio
 node --test
 ```
 
-The suite contains 162 deterministic tests. There are no runtime dependencies, no development dependencies, no package install step, and no build step. The browser and Node import the exact same ES modules. `npm run check` additionally validates JavaScript syntax, DOM id references, and CSS token definitions with zero dependencies.
+The suite contains 190 deterministic tests. There are no runtime dependencies, no development dependencies, no package install step, and no build step. The browser and Node import the exact same ES modules. `npm run check` additionally validates JavaScript syntax, DOM id references, and CSS token definitions with zero dependencies.
 
 ## Architecture
 
@@ -76,7 +76,7 @@ dh/dt = alpha_h(V)(1 - h) - beta_h(V)h
 dn/dt = alpha_n(V)(1 - n) - beta_n(V)n
 ```
 
-The implementation uses absolute millivolt units with `ENa = 55 mV`, `EK = -77 mV`, and `EL = -54.4 mV`. Sliders control injected current, sodium conductance, potassium conductance, leak conductance, and a rate multiplier that scales the gating kinetics. Presets model healthy channels, TTX with an illustrative 88% sodium conductance scaling, TEA with an illustrative 65% potassium conductance scaling, and a hyperexcitable state with 22% more sodium, 18% less potassium, and 10% less leak conductance. The TTX and TEA percentages are illustrative conductance scaling for teaching, not measurements from a specific drug study. When a preset applies a hidden multiplier, the slider readout shows both the set value and the effective conductance (for example, `120 set -> 14.4 mS/cm² effective (88% Na+ block)`).
+The implementation uses absolute millivolt units with `ENa = 55 mV`, `EK = -77 mV`, and `EL = -54.4 mV`. Sliders control injected current, sodium conductance, potassium conductance, leak conductance, and a rate multiplier that scales the gating kinetics. Presets model healthy channels, TTX with an illustrative 88% sodium conductance scaling, TEA with an illustrative 65% potassium conductance scaling, and a hyperexcitable state with 22% more sodium, 18% less potassium, and 10% less leak conductance. The TTX and TEA percentages are illustrative conductance scaling for teaching, not measurements from a specific drug study. When a preset applies a hidden multiplier, the slider readout shows both the set value and the effective conductance (for example, `120 set -> 14.4 mS/cm² effective (88% Na+ block)`). The dose-response panel sweeps the sodium or potassium block from 0 to 100 percent in 21 deterministic steps from the healthy baseline and marks the first dose that silences the neuron.
 
 The automated tests check resting potential near `-65 mV`, action potential peaks above `+20 mV`, hyperpolarization undershoot, spike elimination under the TTX preset, finite rate equations near singularities, and RK4 timestep convergence.
 
@@ -160,7 +160,7 @@ The lesion sandbox silences a selected fraction of hidden neurons in both models
 
 ## Persistence and reporting
 
-Control settings are saved locally in `localStorage`. The bookmark action writes the complete control state into the URL hash and copies the bookmark when clipboard permission is available. The export action downloads a deterministic JSON lab report containing settings, physics measurements, accuracy, energy accounting, noise results, lesion results, the non-medical boundary, and the AI authorship disclosure.
+Control settings are saved locally in `localStorage`. The bookmark action writes the complete control state into the URL hash and copies the bookmark when clipboard permission is available. Copy experiment link places a `#sim=` share link on the clipboard that restores the exact experiment state in a fresh browser. The print actions use the browser's native print dialog and include a one-page lab sheet. The export action downloads a deterministic JSON lab report containing settings, physics measurements, accuracy, energy accounting, noise results, lesion results, the non-medical boundary, and the AI authorship disclosure.
 
 ## Honest AI disclosure
 

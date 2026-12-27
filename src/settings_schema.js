@@ -28,7 +28,9 @@ export const SETTINGS_SCHEMA = deepFreeze({
     gNa: slider(120, 40, 160, 1),
     gK: slider(36, 10, 60, 0.5),
     gL: slider(0.3, 0.1, 1, 0.01),
-    q10: slider(1, 0.5, 3, 0.05)
+    q10: slider(1, 0.5, 3, 0.05),
+    naBlockPct: slider(0, 0, 100, 1),
+    kBlockPct: slider(0, 0, 100, 1)
   },
   izh: {
     regime: choice('RS', Object.keys(IZHIKEVICH_REGIMES)),

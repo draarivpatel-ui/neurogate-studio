@@ -54,6 +54,21 @@ import {
 } from '../src/action_feedback.js';
 
 import {
+  DOSE_CHANNELS,
+  DOSE_SWEEP_STEPS,
+  computeDoseResponse,
+  findExtinctionThreshold,
+  summarizeDoseResponse
+} from '../src/dose_response.js';
+
+import {
+  buildSimUrl,
+  decodeSimHash,
+  encodeSimHash,
+  readSimHash
+} from '../src/sim_hash.js';
+
+import {
   DEFAULT_SETTINGS,
   SETTINGS_SCHEMA,
   describeInvalidSettings,
@@ -845,7 +860,7 @@ function schemaFields(schema = SETTINGS_SCHEMA, prefix = '') {
 
 const customState = {
   neuronModel: 'izh',
-  hh: { preset: 'tea', iExt: 12.5, gNa: 80, gK: 20.5, gL: 0.2, q10: 1.5 },
+  hh: { preset: 'tea', iExt: 12.5, gNa: 80, gK: 20.5, gL: 0.2, q10: 1.5, naBlockPct: 30, kBlockPct: 45 },
   izh: { regime: 'CH', current: 3.5 },
   stdp: { deltaT: -25, repetitions: 115 },
   decoder: { sampleClass: 3, sampleIndex: 23, snrDb: -5, encoding: 'latency', lesionFraction: 0.55, lesionMode: 'top-active' },
@@ -909,7 +924,7 @@ test('slider values outside their range are clamped and off-step values move to 
     stdp: { deltaT: -60.4, repetitions: 63 },
     decoder: { snrDb: -99, lesionFraction: 0.33 }
   });
-  assert.deepEqual(settings.hh, { preset: 'healthy', iExt: 30, gNa: 101, gK: 10.5, gL: 0.1, q10: 3 });
+  assert.deepEqual(settings.hh, { preset: 'healthy', iExt: 30, gNa: 101, gK: 10.5, gL: 0.1, q10: 3, naBlockPct: 0, kBlockPct: 0 });
   assert.equal(settings.izh.current, 0);
   assert.deepEqual(settings.stdp, { deltaT: -60, repetitions: 65 });
   assert.equal(settings.decoder.snrDb, -5);
@@ -1056,6 +1071,7 @@ test('page controls declare the same ranges, choices, and defaults as the settin
 
   const rangeControls = {
     iExt: 'hh.iExt', gNa: 'hh.gNa', gK: 'hh.gK', gL: 'hh.gL', q10: 'hh.q10',
+    naBlockPct: 'hh.naBlockPct', kBlockPct: 'hh.kBlockPct',
     izhCurrent: 'izh.current', stdpDt: 'stdp.deltaT', stdpReps: 'stdp.repetitions',
     sampleIndex: 'decoder.sampleIndex', snrControl: 'decoder.snrDb', lesionFraction: 'decoder.lesionFraction'
   };
@@ -1175,7 +1191,7 @@ test('control, warning and print accent colors meet AA contrast', () => {
   assert.ok(printAccentStrongRatio >= 4.5, `print accent strong contrast ${printAccentStrongRatio}`);
 });
 
-const runtimeFiles = ['index.html', 'styles.css', 'app.js', 'src/biophysics.js', 'src/neuroai.js', 'src/plot_a11y.js', 'src/action_feedback.js', 'src/settings_store.js'];
+const runtimeFiles = ['index.html', 'styles.css', 'app.js', 'src/biophysics.js', 'src/neuroai.js', 'src/plot_a11y.js', 'src/action_feedback.js', 'src/settings_store.js', 'src/settings_schema.js', 'src/dose_response.js', 'src/sim_hash.js'];
 
 test('runtime source files are ASCII clean apart from the micro sign and superscript two unit symbols', () => {
   // µ (U+00B5) and ² (U+00B2) are the only non-ASCII characters the UI renders; any other
@@ -1636,10 +1652,10 @@ test('AUDIT FIX 5: 30 dB baseline is labeled near-clean, not simply Clean', () =
   assert.equal(js.includes("['ANN clean accuracy'"), false, 'old report label should be gone');
 });
 
-test('AUDIT FIX 6: service worker cache is bumped to neurogate-v9 with scoped cleanup preserved', () => {
+test('AUDIT FIX 6: service worker cache is bumped to neurogate-v10 with scoped cleanup preserved', () => {
   const sw = readFileSync(join(root, 'sw.js'), 'utf8');
-  assert.match(sw, /const CACHE_VERSION = 'neurogate-v9';/, 'cache version should be neurogate-v9');
-  assert.equal(/neurogate-v8/.test(sw), false, 'old neurogate-v8 cache name should be gone');
+  assert.match(sw, /const CACHE_VERSION = 'neurogate-v10';/, 'cache version should be neurogate-v10');
+  assert.equal(/neurogate-v9/.test(sw), false, 'old neurogate-v9 cache name should be gone');
   assert.match(sw, /const CACHE_PREFIX = 'neurogate-';/, 'cache prefix scoping should be preserved');
   assert.match(sw, /key\.startsWith\(CACHE_PREFIX\) && key !== CACHE_VERSION/, 'scoped cleanup of old neurogate caches should be preserved');
 });
@@ -1658,8 +1674,8 @@ test('AUDIT FIX 7: service worker caches only the app shell and falls back to in
 test('SW lifecycle: skipWaiting and clients.claim run inside waitUntil, cache.put is awaited, app-shell match ignores search', () => {
   const sw = readFileSync(join(root, 'sw.js'), 'utf8');
 
-  // Cache version is neurogate-v9.
-  assert.match(sw, /const CACHE_VERSION = 'neurogate-v9';/);
+  // Cache version is neurogate-v10.
+  assert.match(sw, /const CACHE_VERSION = 'neurogate-v10';/);
 
   // skipWaiting is chained inside install's event.waitUntil, never called bare.
   const installBlock = sw.slice(sw.indexOf("addEventListener('install'"), sw.indexOf("addEventListener('activate'"));
@@ -1835,8 +1851,307 @@ test('CC FIX 2: real micro and superscript unit symbols replace ASCII unit text 
   }
 });
 
-test('CC FIX 4: service worker cache version is neurogate-v9', () => {
+test('CC FIX 4: service worker cache version is neurogate-v10', () => {
   const sw = readFileSync(join(root, 'sw.js'), 'utf8');
-  assert.match(sw, /const CACHE_VERSION = 'neurogate-v9';/);
-  assert.equal(/neurogate-v8/.test(sw), false, 'old neurogate-v8 cache name should be gone');
+  assert.match(sw, /const CACHE_VERSION = 'neurogate-v10';/);
+  assert.equal(/neurogate-v9/.test(sw), false, 'old neurogate-v9 cache name should be gone');
+});
+
+// NeuroGate Studio v10: dose-response sweep, #sim= share links, and print lab sheet.
+
+test('dose-response sweep returns the requested number of points spanning 0% to 100% block', () => {
+  const points = computeDoseResponse({ iExt: 10 }, { channel: 'na', steps: 21, duration: 90, dt: 0.01 });
+  assert.equal(points.length, 21);
+  assert.equal(points[0].blockPct, 0);
+  assert.equal(points[points.length - 1].blockPct, 100);
+  for (const point of points) {
+    assert.ok(Number.isFinite(point.blockPct));
+    assert.ok(Number.isInteger(point.spikeCount));
+    assert.ok(Number.isFinite(point.maxV));
+  }
+});
+
+test('dose-response sweep is deterministic: same params produce identical curves', () => {
+  const a = computeDoseResponse({ iExt: 10 }, { channel: 'na', steps: 11, duration: 90, dt: 0.01 });
+  const b = computeDoseResponse({ iExt: 10 }, { channel: 'na', steps: 11, duration: 90, dt: 0.01 });
+  assert.deepEqual(a, b);
+});
+
+test('TTX Na+ block sweep reduces spike count monotonically toward extinction', () => {
+  const points = computeDoseResponse({ iExt: 10 }, { channel: 'na', steps: 21, duration: 90, dt: 0.01 });
+  assert.ok(points[0].spikeCount > 0, 'healthy neuron fires at 0% block');
+  const threshold = findExtinctionThreshold(points);
+  assert.notEqual(threshold, null, 'TTX sweep must reach extinction before 100%');
+  assert.ok(threshold > 0 && threshold <= 100);
+  // After the threshold, every point has zero spikes.
+  for (const point of points) {
+    if (point.blockPct >= threshold) assert.equal(point.spikeCount, 0, `at ${point.blockPct}%`);
+  }
+});
+
+test('TEA K+ block sweep preserves excitability longer than TTX Na+ block', () => {
+  const naPoints = computeDoseResponse({ iExt: 10 }, { channel: 'na', steps: 21, duration: 90, dt: 0.01 });
+  const kPoints = computeDoseResponse({ iExt: 10 }, { channel: 'k', steps: 21, duration: 90, dt: 0.01 });
+  const naThreshold = findExtinctionThreshold(naPoints);
+  const kThreshold = findExtinctionThreshold(kPoints);
+  assert.notEqual(naThreshold, null);
+  // K+ block broadens spikes but the neuron keeps firing at higher block levels than full Na+ block.
+  if (kThreshold !== null) {
+    assert.ok(kThreshold >= naThreshold, `K threshold ${kThreshold} vs Na threshold ${naThreshold}`);
+  }
+});
+
+test('extinction threshold is the first block percentage with zero spikes', () => {
+  const synthetic = [
+    { blockPct: 0, spikeCount: 5, maxV: 40 },
+    { blockPct: 25, spikeCount: 3, maxV: 30 },
+    { blockPct: 50, spikeCount: 0, maxV: -20 },
+    { blockPct: 75, spikeCount: 0, maxV: -30 },
+    { blockPct: 100, spikeCount: 0, maxV: -40 }
+  ];
+  assert.equal(findExtinctionThreshold(synthetic), 50);
+  assert.equal(findExtinctionThreshold([]), null);
+  assert.equal(findExtinctionThreshold(null), null);
+  assert.equal(findExtinctionThreshold([{ blockPct: 0, spikeCount: 3, maxV: 40 }]), null);
+});
+
+test('dose-response summary names the channel, endpoints, and extinction threshold', () => {
+  const points = computeDoseResponse({ iExt: 10 }, { channel: 'na', steps: 11, duration: 90, dt: 0.01 });
+  const summary = summarizeDoseResponse(points, 'na');
+  assert.match(summary, /TTX Na\+ block/);
+  assert.match(summary, /0% block/);
+  assert.match(summary, /100% block/);
+  assert.match(summary, /mV/);
+  assert.equal(summarizeDoseResponse([], 'na'), 'TTX Na+ block: no sweep data.');
+});
+
+test('DOSE_CHANNELS exposes na and k channel metadata', () => {
+  assert.equal(DOSE_CHANNELS.na.factorKey, 'naFactor');
+  assert.equal(DOSE_CHANNELS.k.factorKey, 'kFactor');
+  assert.match(DOSE_CHANNELS.na.label, /TTX/);
+  assert.match(DOSE_CHANNELS.k.label, /TEA/);
+  assert.ok(DOSE_SWEEP_STEPS >= 2);
+});
+
+test('#sim= hash round-trips a valid settings object exactly', () => {
+  const encoded = encodeSimHash(customState);
+  const decoded = decodeSimHash(encoded);
+  assert.deepEqual(decoded, customState);
+});
+
+test('#sim= hash payload is URL-safe base64 without padding', () => {
+  const encoded = encodeSimHash(customState);
+  assert.match(encoded, /^[A-Za-z0-9_-]+$/);
+  assert.equal(encoded.includes('='), false);
+  assert.equal(encoded.includes('+'), false);
+  assert.equal(encoded.includes('/'), false);
+});
+
+test('readSimHash extracts the payload and ignores section anchors and state bookmarks', () => {
+  const encoded = encodeSimHash(customState);
+  assert.equal(readSimHash(`#sim=${encoded}`), encoded);
+  assert.equal(readSimHash('#biophysics'), null);
+  assert.equal(readSimHash('#decoder'), null);
+  assert.equal(readSimHash(''), null);
+  assert.equal(readSimHash(undefined), null);
+  assert.equal(readSimHash(null), null);
+  assert.equal(readSimHash('#state=AAAA'), null);
+});
+
+test('buildSimUrl produces a complete shareable URL with the #sim= fragment', () => {
+  const url = buildSimUrl('https://example.com/lab/index.html#old', customState);
+  assert.match(url, /^https:\/\/example\.com\/lab\/index\.html#sim=[A-Za-z0-9_-]+$/);
+  const payload = readSimHash(new URL(url).hash);
+  assert.deepEqual(decodeSimHash(payload), customState);
+});
+
+test('#sim= decode returns null for empty, oversized, and non-string payloads', () => {
+  assert.equal(decodeSimHash(''), null);
+  assert.equal(decodeSimHash(null), null);
+  assert.equal(decodeSimHash(undefined), null);
+  assert.equal(decodeSimHash(42), null);
+  assert.equal(decodeSimHash({}), null);
+  assert.equal(decodeSimHash('A'.repeat(8193)), null);
+});
+
+test('#sim= decode survives 40+ hostile, malformed, XSS, NaN, and oversized fuzz payloads', () => {
+  const hostilePayloads = [
+    // Empty and whitespace
+    '', ' ', '  ', '\t\n',
+    // Invalid base64 characters
+    '!!!', '<<<>>>', '***===', '###$$$', '%%%^^^',
+    // XSS attempts (base64-encoded and raw)
+    btoa('<script>alert(1)</script>').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''),
+    btoa('<img src=x onerror=alert(1)>').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''),
+    btoa('javascript:alert(1)').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''),
+    btoa('"><script>alert(1)</script>').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''),
+    // Invalid JSON
+    btoa('not json at all').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''),
+    btoa('{invalid}').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''),
+    btoa('{"a":}').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''),
+    // Non-object JSON
+    btoa('[1,2,3]').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''),
+    btoa('"just a string"').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''),
+    btoa('42').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''),
+    btoa('true').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''),
+    btoa('null').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''),
+    // NaN and Infinity in JSON
+    btoa('{"hh":{"iExt":NaN}}').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''),
+    btoa('{"hh":{"iExt":Infinity}}').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''),
+    btoa('{"hh":{"iExt":-Infinity}}').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''),
+    // Prototype pollution
+    btoa('{"__proto__":{"polluted":true}}').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''),
+    btoa('{"hh":{"__proto__":{"polluted":true}}}').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''),
+    btoa('{"constructor":{"prototype":{"polluted":true}}}').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''),
+    // SQL injection patterns
+    btoa("'; DROP TABLE users; --").replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''),
+    btoa("1' OR '1'='1").replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''),
+    // Path traversal
+    btoa('../../../etc/passwd').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''),
+    // Null bytes and control characters
+    btoa('{"hh":"\u0000\u0001\u0002"}').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''),
+    // Oversized nested objects
+    btoa(JSON.stringify({ hh: { iExt: 10, nested: { a: { b: { c: { d: 'deep' } } } } } })).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''),
+    // Wrong types for known fields
+    btoa('{"hh":{"iExt":"ten","gNa":[120],"q10":{}}}').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''),
+    btoa('{"neuronModel":123,"theme":null}').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''),
+    // Extreme numeric values
+    btoa('{"hh":{"iExt":1e999,"gNa":-1e999}}').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''),
+    btoa('{"decoder":{"sampleIndex":999999,"lesionFraction":-5}}').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''),
+    // Unicode beyond Latin1 range (encoded via TextEncoder for btoa safety)
+    btoa(String.fromCharCode(...new TextEncoder().encode('{"hh":{"preset":"healthy\u00e9\u00fc"}}'))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''),
+    // Very long string values
+    btoa(JSON.stringify({ hh: { preset: 'A'.repeat(10000) } })).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''),
+    // Truncated base64
+    encodeSimHash(customState).slice(0, 10),
+    // Base64 with standard alphabet characters that should be rejected or handled
+    '++++////',
+    '====',
+    // Double-encoded
+    btoa(btoa('{"theme":"dark"}')).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''),
+    // Valid base64 of valid JSON but with extra unknown top-level keys
+    btoa('{"unknown":"value","another":123}').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+  ];
+
+  assert.ok(hostilePayloads.length >= 40, `need 40+ payloads, got ${hostilePayloads.length}`);
+
+  for (const payload of hostilePayloads) {
+    let result;
+    assert.doesNotThrow(() => {
+      result = decodeSimHash(payload);
+    }, `decodeSimHash threw on payload: ${String(payload).slice(0, 80)}`);
+    // Result must be either null (rejected) or a fully sanitized settings object.
+    if (result !== null) {
+      assert.ok(isSettingsObject(result), `payload ${String(payload).slice(0, 40)} returned non-object`);
+      // Verify the result passes its own schema.
+      const { invalidFields } = sanitizeSettings(result);
+      assert.deepEqual(invalidFields, [], `payload ${String(payload).slice(0, 40)} produced invalid settings`);
+    }
+    // Prototype pollution check.
+    assert.equal({}.polluted, undefined, 'prototype pollution detected');
+  }
+});
+
+test('#sim= decode clamps out-of-range values to slider bounds', () => {
+  const payload = btoa(JSON.stringify({
+    hh: { iExt: 999, naBlockPct: 250, kBlockPct: -50 },
+    decoder: { sampleIndex: 999, snrDb: -999 }
+  })).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  const result = decodeSimHash(payload);
+  assert.notEqual(result, null);
+  assert.equal(result.hh.iExt, 30);
+  assert.equal(result.hh.naBlockPct, 100);
+  assert.equal(result.hh.kBlockPct, 0);
+  assert.equal(result.decoder.sampleIndex, 23);
+  assert.equal(result.decoder.snrDb, -5);
+});
+
+test('#sim= decode drops unknown keys and never pollutes prototypes', () => {
+  const payload = btoa(JSON.stringify({
+    __proto__: { polluted: true },
+    extra: 'dropped',
+    hh: { __proto__: { polluted: true }, iExt: 15, unknownField: 'dropped' }
+  })).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  const result = decodeSimHash(payload);
+  assert.notEqual(result, null);
+  assert.equal(result.extra, undefined);
+  assert.equal(result.hh.unknownField, undefined);
+  assert.equal({}.polluted, undefined);
+  assert.equal(Object.getPrototypeOf(result), Object.prototype);
+  assert.equal(Object.getPrototypeOf(result.hh), Object.prototype);
+});
+
+test('v10 UI: index.html carries the dose-response panel, blocker sliders, and share buttons', () => {
+  const html = readFileSync(join(root, 'index.html'), 'utf8');
+  assert.match(html, /id="dosePlot"/, 'dose plot container');
+  assert.match(html, /id="doseMeta"/, 'dose meta output');
+  assert.match(html, /id="doseThreshold"/, 'dose threshold note');
+  assert.match(html, /id="naBlockPct" type="range" min="0" max="100" step="1" value="0"/, 'TTX block slider');
+  assert.match(html, /id="kBlockPct" type="range" min="0" max="100" step="1" value="0"/, 'TEA block slider');
+  assert.match(html, /id="naBlockPctValue"/, 'TTX block readout');
+  assert.match(html, /id="kBlockPctValue"/, 'TEA block readout');
+  assert.match(html, /id="copyLinkButton"/, 'copy experiment link button');
+  assert.match(html, /id="printSheetButton"/, 'print lab sheet button');
+  assert.match(html, /id="printLabSheet"/, 'print lab sheet section');
+  assert.match(html, /id="printSheetBody"/, 'print lab sheet body');
+  assert.match(html, /name="doseChannel" value="na" checked/, 'dose channel TTX radio');
+  assert.match(html, /name="doseChannel" value="k"/, 'dose channel TEA radio');
+});
+
+test('v10 UI: dose-response rendering uses safe DOM construction, never innerHTML with dynamic data', () => {
+  const js = readFileSync(join(root, 'app.js'), 'utf8');
+  const renderFn = js.slice(js.indexOf('function renderDoseResponse('), js.indexOf('function renderPrintLabSheet('));
+  assert.equal(/innerHTML/.test(renderFn), false, 'renderDoseResponse must not use innerHTML');
+  assert.match(renderFn, /svgElement\(/, 'renderDoseResponse builds SVG via createElementNS');
+  assert.match(renderFn, /textContent =/, 'renderDoseResponse sets text via textContent');
+  assert.match(renderFn, /addEventListener\('click'/, 'dose points are click-activatable');
+  assert.match(renderFn, /addEventListener\('keydown'/, 'dose points are keyboard-activatable');
+  assert.match(renderFn, /tabindex: '0'/, 'dose points are focusable');
+  assert.match(renderFn, /role: 'button'/, 'dose points expose button role');
+});
+
+test('v10 UI: print lab sheet is hidden on screen and shown only when printing the lab sheet', () => {
+  const css = readFileSync(join(root, 'styles.css'), 'utf8');
+  // Hidden on screen.
+  const screenRule = css.slice(css.indexOf('.print-lab-sheet {')).split('}')[0];
+  assert.match(screenRule, /display: none/, 'print lab sheet is hidden on screen');
+  // Shown in print only when body has the printing-lab-sheet class.
+  const printStart = css.indexOf('@media print {');
+  assert.ok(printStart !== -1);
+  const printCss = css.slice(printStart);
+  assert.match(printCss, /body\.printing-lab-sheet \.print-lab-sheet \{[\s\S]*?display: block/, 'lab sheet shows in print mode');
+  assert.match(printCss, /body\.printing-lab-sheet main > \*:not\(\.print-lab-sheet\) \{[\s\S]*?display: none/, 'benches hidden in lab sheet print mode');
+  assert.match(printCss, /body\.printing-lab-sheet \.app-header/, 'header hidden in lab sheet print mode');
+  assert.match(printCss, /body\.printing-lab-sheet \.app-footer/, 'footer hidden in lab sheet print mode');
+});
+
+test('v10 UI: app.js wires the copy link, print sheet, hashchange, and dose channel events', () => {
+  const js = readFileSync(join(root, 'app.js'), 'utf8');
+  assert.match(js, /dom\.copyLinkButton\.addEventListener\('click', copyExperimentLink\)/);
+  assert.match(js, /dom\.printSheetButton\.addEventListener\('click'/);
+  assert.match(js, /window\.addEventListener\('hashchange'/);
+  assert.match(js, /window\.addEventListener\('afterprint'/);
+  assert.match(js, /input\[name="doseChannel"\]/);
+  assert.match(js, /bindRange\(dom\.naBlockPct, 'hh\.naBlockPct'\)/);
+  assert.match(js, /bindRange\(dom\.kBlockPct, 'hh\.kBlockPct'\)/);
+  assert.match(js, /renderDoseResponse\(\)/);
+  assert.match(js, /renderPrintLabSheet\(\)/);
+  assert.match(js, /applySimHash\(location\.hash\)/);
+});
+
+test('v10 UI: copy experiment link uses clipboard API and shows accessible confirmation', () => {
+  const js = readFileSync(join(root, 'app.js'), 'utf8');
+  const fn = js.slice(js.indexOf('async function copyExperimentLink('), js.indexOf('function applySimHash('));
+  assert.match(fn, /navigator\.clipboard\.writeText/);
+  assert.match(fn, /buildSimUrl\(/);
+  assert.match(fn, /confirmCopyLinkAction\('Copied'\)/);
+  assert.match(fn, /announce\(/);
+  // The confirmation reuses the tested action-confirmed pattern with WCAG AA colors.
+  assert.match(js, /const confirmCopyLinkAction = createActionConfirmation\(dom\.copyLinkButton\)/);
+});
+
+test('v10 UI: sw.js precaches the new v10 modules', () => {
+  const sw = readFileSync(join(root, 'sw.js'), 'utf8');
+  assert.match(sw, /'src\/dose_response\.js'/);
+  assert.match(sw, /'src\/sim_hash\.js'/);
 });

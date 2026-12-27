@@ -20,8 +20,10 @@
           <button type="button" id="themeToggle" class="button secondary" aria-pressed="true">Dark theme</button>
           <button type="button" id="saveButton" class="button secondary">Save lab</button>
           <button type="button" id="bookmarkButton" class="button secondary" aria-label="Bookmark laboratory state in the URL">Bookmark</button>
+          <button type="button" id="copyLinkButton" class="button secondary">Copy experiment link</button>
           <button type="button" id="exportButton" class="button secondary">Export JSON</button>
           <button type="button" id="printButton" class="button secondary">Print summary</button>
+          <button type="button" id="printSheetButton" class="button secondary">Print lab sheet</button>
         </div>
       </div>
       <nav class="primary-nav" aria-label="Primary">
@@ -97,6 +99,14 @@
               <label for="q10">Rate multiplier <output id="q10Value" for="q10">1.00x rate</output></label>
               <input id="q10" type="range" min="0.5" max="3" step="0.05" value="1">
             </div>
+            <div class="slider-row">
+              <label for="naBlockPct">TTX Na+ channel block <output id="naBlockPctValue" for="naBlockPct">0%</output></label>
+              <input id="naBlockPct" type="range" min="0" max="100" step="1" value="0">
+            </div>
+            <div class="slider-row">
+              <label for="kBlockPct">TEA K+ channel block <output id="kBlockPctValue" for="kBlockPct">0%</output></label>
+              <input id="kBlockPct" type="range" min="0" max="100" step="1" value="0">
+            </div>
           </div>
 
           <div id="izhControls" class="control-stack" hidden>
@@ -159,6 +169,26 @@
           </div>
         </aside>
       </div>
+
+      <article class="panel dose-panel" aria-labelledby="doseTitle">
+        <div class="panel-heading">
+          <h3 id="doseTitle">Pharmacological dose-response</h3>
+          <output id="doseMeta" class="plot-meta">TTX Na+ block sweep</output>
+        </div>
+        <fieldset class="segmented-control compact dose-channel-switch">
+          <legend>Blocker channel</legend>
+          <label>
+            <input type="radio" name="doseChannel" value="na" checked>
+            <span>TTX Na+</span>
+          </label>
+          <label>
+            <input type="radio" name="doseChannel" value="k">
+            <span>TEA K+</span>
+          </label>
+        </fieldset>
+        <div id="dosePlot" class="svg-plot dose-plot"></div>
+        <p id="doseThreshold" class="formula-note"></p>
+      </article>
 
       <div class="bio-secondary-grid">
         <article class="panel" aria-labelledby="stdpTitle">
@@ -365,6 +395,11 @@
           <p>The dataset is synthetic and class-balanced by construction. Its purpose is education about decoding methodology, spike computation, energy accounting, and lesion tolerance. It is not evidence of clinical performance.</p>
         </article>
       </div>
+    </section>
+
+    <section id="printLabSheet" class="print-lab-sheet" aria-labelledby="printSheetTitle">
+      <h2 id="printSheetTitle">NeuroGate Studio lab summary</h2>
+      <div id="printSheetBody"></div>
     </section>
   </main>
 

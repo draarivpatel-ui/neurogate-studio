@@ -1,4 +1,4 @@
-const CACHE_VERSION = 'neurogate-v9';
+const CACHE_VERSION = 'neurogate-v10';
 const CACHE_PREFIX = 'neurogate-';
 const APP_SHELL = [
   './',
@@ -11,7 +11,9 @@ const APP_SHELL = [
   'src/plot_a11y.js',
   'src/action_feedback.js',
   'src/settings_schema.js',
-  'src/settings_store.js'
+  'src/settings_store.js',
+  'src/dose_response.js',
+  'src/sim_hash.js'
 ];
 const APP_SHELL_PATHS = new Set(
   APP_SHELL.map((path) => new URL(path, self.registration.scope).pathname)

@@ -35,6 +35,12 @@ import {
 
 import { createActionConfirmation } from './src/action_feedback.js';
 import {
+  DOSE_CHANNELS,
+  computeDoseResponse,
+  findExtinctionThreshold,
+  summarizeDoseResponse
+} from './src/dose_response.js';
+import {
   DEFAULT_SETTINGS,
   describeInvalidSettings,
   describeUnreadableSettings,
@@ -47,6 +53,12 @@ import {
   readStateHash,
   writeSettingsSnapshot
 } from './src/settings_store.js';
+import {
+  buildSimUrl,
+  decodeSimHash,
+  encodeSimHash,
+  readSimHash
+} from './src/sim_hash.js';
 
 import {
   normalizePlotSeries,
@@ -66,8 +78,10 @@ const dom = {
   themeToggle: $('themeToggle'),
   saveButton: $('saveButton'),
   bookmarkButton: $('bookmarkButton'),
+  copyLinkButton: $('copyLinkButton'),
   exportButton: $('exportButton'),
   printButton: $('printButton'),
+  printSheetButton: $('printSheetButton'),
   liveStatus: $('liveStatus'),
   settingsNotice: $('settingsNotice'),
   runDemo: $('runDemo'),
@@ -90,11 +104,20 @@ const dom = {
   gK: $('gK'),
   gL: $('gL'),
   q10: $('q10'),
+  naBlockPct: $('naBlockPct'),
+  kBlockPct: $('kBlockPct'),
   iExtValue: $('iExtValue'),
   gNaValue: $('gNaValue'),
   gKValue: $('gKValue'),
   gLValue: $('gLValue'),
   q10Value: $('q10Value'),
+  naBlockPctValue: $('naBlockPctValue'),
+  kBlockPctValue: $('kBlockPctValue'),
+  dosePlot: $('dosePlot'),
+  doseMeta: $('doseMeta'),
+  doseThreshold: $('doseThreshold'),
+  printLabSheet: $('printLabSheet'),
+  printSheetBody: $('printSheetBody'),
   izhRegime: $('izhRegime'),
   izhCurrent: $('izhCurrent'),
   izhCurrentValue: $('izhCurrentValue'),
@@ -175,6 +198,8 @@ const appState = {
   lastHH: null,
   lastHHParams: null,
   lastIzh: null,
+  lastDoseResponse: null,
+  doseChannel: 'na',
   results: null,
   theme: DEFAULT_SETTINGS.theme
 };
@@ -192,6 +217,7 @@ function announce(message) {
 
 const confirmSaveAction = createActionConfirmation(dom.saveButton);
 const confirmBookmarkAction = createActionConfirmation(dom.bookmarkButton);
+const confirmCopyLinkAction = createActionConfirmation(dom.copyLinkButton);
 
 function formatNumber(value, digits = 2) {
   if (!Number.isFinite(value)) return 'none';
@@ -529,14 +555,16 @@ function debounce(fn, wait = 80) {
 
 function currentHHParams() {
   const preset = HH_PRESETS[appState.hh.preset] || HH_PRESETS.healthy;
+  const naBlockRemaining = 1 - Math.min(100, Math.max(0, Number(appState.hh.naBlockPct) || 0)) / 100;
+  const kBlockRemaining = 1 - Math.min(100, Math.max(0, Number(appState.hh.kBlockPct) || 0)) / 100;
   return {
     iExt: appState.hh.iExt,
     gNa: appState.hh.gNa,
     gK: appState.hh.gK,
     gL: appState.hh.gL,
     q10: appState.hh.q10,
-    naFactor: preset.naFactor,
-    kFactor: preset.kFactor,
+    naFactor: preset.naFactor * naBlockRemaining,
+    kFactor: preset.kFactor * kBlockRemaining,
     leakFactor: preset.leakFactor
   };
 }
@@ -577,6 +605,8 @@ function updateControlReadouts() {
   }
 
   dom.q10Value.textContent = `${Number(appState.hh.q10).toFixed(2)}x rate`;
+  dom.naBlockPctValue.textContent = `${Math.round(Number(appState.hh.naBlockPct) || 0)}%`;
+  dom.kBlockPctValue.textContent = `${Math.round(Number(appState.hh.kBlockPct) || 0)}%`;
   dom.izhCurrentValue.textContent = `${Number(appState.izh.current).toFixed(1)} arbitrary units`;
   dom.stdpValue.textContent = summarizeStdpPairing(appState.stdp.deltaT, appState.stdp.repetitions);
   dom.sampleIndexValue.textContent = String(appState.decoder.sampleIndex);
@@ -589,6 +619,7 @@ function renderBiophysics() {
   if (appState.neuronModel === 'hh') renderHHBench();
   else renderIzhBench();
   renderSTDPBench();
+  renderDoseResponse();
 }
 
 function renderHHBench() {
@@ -761,6 +792,324 @@ function renderSTDPBench() {
   });
 }
 
+function currentDoseChannel() {
+  return appState.doseChannel === 'k' ? 'k' : 'na';
+}
+
+function currentDoseBlockPct() {
+  return currentDoseChannel() === 'na'
+    ? Math.round(Number(appState.hh.naBlockPct) || 0)
+    : Math.round(Number(appState.hh.kBlockPct) || 0);
+}
+
+function snapToDoseBlock(blockPct) {
+  const clamped = Math.min(100, Math.max(0, Math.round(Number(blockPct) || 0)));
+  if (currentDoseChannel() === 'na') {
+    appState.hh.naBlockPct = clamped;
+    dom.naBlockPct.value = clamped;
+  } else {
+    appState.hh.kBlockPct = clamped;
+    dom.kBlockPct.value = clamped;
+  }
+  renderBiophysics();
+  renderReport();
+  persistSettings();
+  announce(`${DOSE_CHANNELS[currentDoseChannel()].label} snapped to ${clamped}% block.`);
+}
+
+function renderDoseResponse() {
+  const channel = currentDoseChannel();
+  const meta = DOSE_CHANNELS[channel];
+  const baseParams = currentHHParams();
+  // The sweep starts from the preset factors with the live block sliders zeroed, so the curve
+  // always spans the full 0% to 100% range for the selected channel regardless of slider position.
+  const sweepBase = {
+    ...baseParams,
+    naFactor: (HH_PRESETS[appState.hh.preset] || HH_PRESETS.healthy).naFactor,
+    kFactor: (HH_PRESETS[appState.hh.preset] || HH_PRESETS.healthy).kFactor
+  };
+  const points = computeDoseResponse(sweepBase, { channel, duration: 90, dt: 0.01 });
+  appState.lastDoseResponse = { channel, points };
+  const threshold = findExtinctionThreshold(points);
+  const currentBlock = currentDoseBlockPct();
+
+  dom.doseMeta.textContent = `${meta.label} sweep, 0 to 100%`;
+  dom.doseThreshold.textContent = threshold === null
+    ? `${meta.label}: spikes persist even at 100% block. No extinction threshold in this range.`
+    : `${meta.label}: action potentials extinguish at ${threshold}% block (first dose with 0 spikes).`;
+
+  clearNode(dom.dosePlot);
+  const width = measuredPlotWidth(dom.dosePlot, 640);
+  const height = 250;
+  const margin = { top: 24, right: 52, bottom: 42, left: 56 };
+  const innerW = width - margin.left - margin.right;
+  const innerH = height - margin.top - margin.bottom;
+  const svg = svgElement('svg', {
+    viewBox: `0 0 ${width} ${height}`,
+    role: 'img',
+    focusable: 'false'
+  });
+  appendSvgTitle(svg, summarizeDoseResponse(points, channel));
+
+  const xMin = 0;
+  const xMax = 100;
+  const maxSpikes = Math.max(1, ...points.map((p) => p.spikeCount));
+  const maxV = Math.max(...points.map((p) => p.maxV));
+  const minV = Math.min(...points.map((p) => p.maxV));
+  const vPad = (maxV - minV || 1) * 0.1;
+  const yVMin = minV - vPad;
+  const yVMax = maxV + vPad;
+
+  const sx = (x) => margin.left + ((x - xMin) / (xMax - xMin)) * innerW;
+  const sySpikes = (y) => margin.top + (1 - y / maxSpikes) * innerH;
+  const syV = (y) => margin.top + (1 - (y - yVMin) / (yVMax - yVMin || 1)) * innerH;
+
+  for (const tick of niceTicks(0, 100, 6)) {
+    const x = sx(tick);
+    svg.appendChild(svgElement('line', { x1: x, y1: margin.top, x2: x, y2: height - margin.bottom, class: 'grid-line' }));
+    const label = svgElement('text', { x, y: height - 26, 'text-anchor': 'middle', class: 'axis-text' });
+    label.textContent = `${tick}%`;
+    svg.appendChild(label);
+  }
+  for (const tick of niceTicks(0, maxSpikes, 5)) {
+    const y = sySpikes(tick);
+    svg.appendChild(svgElement('line', { x1: margin.left, y1: y, x2: width - margin.right, y2: y, class: 'grid-line' }));
+    const label = svgElement('text', xattrObject(margin.left - 8, y + 4));
+    label.textContent = String(tick);
+    svg.appendChild(label);
+  }
+  for (const tick of niceTicks(yVMin, yVMax, 5)) {
+    const y = syV(tick);
+    const label = svgElement('text', { x: width - margin.right + 8, y: y + 4, 'text-anchor': 'start', class: 'axis-text' });
+    label.textContent = String(Number(tick.toFixed(0)));
+    svg.appendChild(label);
+  }
+
+  svg.appendChild(svgElement('line', { x1: margin.left, y1: height - margin.bottom, x2: width - margin.right, y2: height - margin.bottom, class: 'axis-line' }));
+  svg.appendChild(svgElement('line', { x1: margin.left, y1: margin.top, x2: margin.left, y2: height - margin.bottom, class: 'axis-line' }));
+  svg.appendChild(svgElement('line', { x1: width - margin.right, y1: margin.top, x2: width - margin.right, y2: height - margin.bottom, class: 'axis-line' }));
+
+  // Extinction threshold marker.
+  if (threshold !== null) {
+    const tx = sx(threshold);
+    svg.appendChild(svgElement('line', {
+      x1: tx, y1: margin.top, x2: tx, y2: height - margin.bottom,
+      stroke: themeVar('--danger'), 'stroke-width': 1.5, 'stroke-dasharray': '5 4'
+    }));
+    const tLabel = svgElement('text', { x: tx + 4, y: margin.top + 12, class: 'axis-text dose-threshold-label' });
+    tLabel.textContent = `extinction ${threshold}%`;
+    svg.appendChild(tLabel);
+  }
+
+  // Spike count curve (left axis).
+  const spikePath = points.map((p, i) => `${i === 0 ? 'M' : 'L'}${sx(p.blockPct).toFixed(2)},${sySpikes(p.spikeCount).toFixed(2)}`).join(' ');
+  svg.appendChild(svgElement('path', {
+    d: spikePath, fill: 'none', stroke: themeVar('--accent'), 'stroke-width': 2.2,
+    'stroke-linejoin': 'round', 'stroke-linecap': 'round'
+  }));
+
+  // Peak voltage curve (right axis).
+  const vPath = points.map((p, i) => `${i === 0 ? 'M' : 'L'}${sx(p.blockPct).toFixed(2)},${syV(p.maxV).toFixed(2)}`).join(' ');
+  svg.appendChild(svgElement('path', {
+    d: vPath, fill: 'none', stroke: themeVar('--ann'), 'stroke-width': 2.2,
+    'stroke-linejoin': 'round', 'stroke-linecap': 'round', 'stroke-dasharray': '6 3'
+  }));
+
+  // Current slider position marker.
+  const cx = sx(currentBlock);
+  svg.appendChild(svgElement('line', {
+    x1: cx, y1: margin.top, x2: cx, y2: height - margin.bottom,
+    stroke: themeVar('--warning'), 'stroke-width': 2
+  }));
+
+  // Interactive dose points: click or keyboard-activate to snap the live slider.
+  const dotGroup = svgElement('g', { role: 'group', 'aria-label': 'Dose points. Activate to snap the blocker slider.' });
+  for (const point of points) {
+    const dot = svgElement('circle', {
+      cx: sx(point.blockPct),
+      cy: sySpikes(point.spikeCount),
+      r: 10,
+      fill: 'transparent',
+      stroke: 'none',
+      tabindex: '0',
+      role: 'button',
+      class: 'dose-point',
+      'aria-label': `${point.blockPct}% block: ${point.spikeCount} spikes, peak ${point.maxV.toFixed(1)} mV. Activate to snap slider.`
+    });
+    const visible = svgElement('circle', {
+      cx: sx(point.blockPct),
+      cy: sySpikes(point.spikeCount),
+      r: 3.5,
+      fill: themeVar('--accent'),
+      stroke: themeVar('--surface'),
+      'stroke-width': 1,
+      'pointer-events': 'none'
+    });
+    const activate = () => snapToDoseBlock(point.blockPct);
+    dot.addEventListener('click', activate);
+    dot.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter' || event.key === ' ') {
+        event.preventDefault();
+        activate();
+      }
+    });
+    dotGroup.appendChild(dot);
+    dotGroup.appendChild(visible);
+  }
+  svg.appendChild(dotGroup);
+
+  // Legend.
+  let legendX = margin.left + 8;
+  for (const [color, name, dash] of [
+    [themeVar('--accent'), 'spike count', 'none'],
+    [themeVar('--ann'), 'peak mV', '6 3']
+  ]) {
+    svg.appendChild(svgElement('line', { x1: legendX, y1: 12, x2: legendX + 18, y2: 12, stroke: color, 'stroke-width': 3, 'stroke-dasharray': dash }));
+    const label = svgElement('text', { x: legendX + 23, y: 16, class: 'legend-text' });
+    label.textContent = name;
+    svg.appendChild(label);
+    legendX += 36 + name.length * 6.5;
+  }
+
+  const xLabel = svgElement('text', { x: margin.left + innerW / 2, y: height - 4, 'text-anchor': 'middle', class: 'axis-text' });
+  xLabel.textContent = 'channel block (%)';
+  svg.appendChild(xLabel);
+  const yLabelLeft = svgElement('text', { x: 14, y: margin.top + innerH / 2, 'text-anchor': 'middle', class: 'axis-text', transform: `rotate(-90 14 ${margin.top + innerH / 2})` });
+  yLabelLeft.textContent = 'spike count';
+  svg.appendChild(yLabelLeft);
+  const yLabelRight = svgElement('text', { x: width - 8, y: margin.top + innerH / 2, 'text-anchor': 'middle', class: 'axis-text', transform: `rotate(90 ${width - 8} ${margin.top + innerH / 2})` });
+  yLabelRight.textContent = 'peak (mV)';
+  svg.appendChild(yLabelRight);
+
+  dom.dosePlot.appendChild(svg);
+}
+
+function renderPrintLabSheet() {
+  clearNode(dom.printSheetBody);
+  const blocks = [];
+  const hh = appState.lastHH;
+  const hhParams = appState.lastHHParams;
+  const preset = HH_PRESETS[appState.hh.preset] || HH_PRESETS.healthy;
+
+  const hhRows = [
+    ['Neuron model', appState.neuronModel === 'hh' ? 'Hodgkin-Huxley' : 'Izhikevich'],
+    ['HH preset', preset.label],
+    ['Injected current', `${Number(appState.hh.iExt).toFixed(1)} µA/cm²`],
+    ['Sodium conductance (set)', `${Number(appState.hh.gNa).toFixed(0)} mS/cm²`],
+    ['Potassium conductance (set)', `${Number(appState.hh.gK).toFixed(1)} mS/cm²`],
+    ['Leak conductance (set)', `${Number(appState.hh.gL).toFixed(2)} mS/cm²`],
+    ['TTX Na+ block (live)', `${Math.round(Number(appState.hh.naBlockPct) || 0)}%`],
+    ['TEA K+ block (live)', `${Math.round(Number(appState.hh.kBlockPct) || 0)}%`]
+  ];
+  if (hh && hhParams) {
+    hhRows.push(
+      ['HH peak voltage', `${formatNumber(hh.maxV, 2)} mV`],
+      ['HH spike count (90 ms)', String(hh.spikeCount)],
+      ['HH effective gNa', `${hhParams.gNa.toFixed(1)} mS/cm²`],
+      ['HH effective gK', `${hhParams.gK.toFixed(1)} mS/cm²`]
+    );
+  }
+  if (appState.lastIzh) {
+    hhRows.push(['Izhikevich regime', `${appState.lastIzh.regime} (${appState.lastIzh.spikeRateHz.toFixed(1)} Hz)`]);
+  }
+  blocks.push({ title: 'Neuron parameters', rows: hhRows });
+
+  if (appState.lastDoseResponse) {
+    const { channel, points } = appState.lastDoseResponse;
+    const threshold = findExtinctionThreshold(points);
+    const doseRows = [
+      ['Sweep channel', DOSE_CHANNELS[channel].label],
+      ['Dose points', `${points.length} (0% to 100% block)`],
+      ['Spikes at 0% block', String(points[0].spikeCount)],
+      ['Peak at 0% block', `${points[0].maxV.toFixed(1)} mV`],
+      ['Spikes at 100% block', String(points[points.length - 1].spikeCount)],
+      ['Extinction threshold', threshold === null ? 'none (spikes persist at 100%)' : `${threshold}% block`]
+    ];
+    blocks.push({ title: 'Dose-response result', rows: doseRows });
+  }
+
+  if (appState.results) {
+    const r = appState.results;
+    blocks.push({
+      title: 'SNN versus ANN energy proof',
+      rows: [
+        ['SNN near-clean accuracy (30 dB)', formatPercent(r.cleanSnn.accuracy, 2)],
+        ['ANN near-clean accuracy (30 dB)', formatPercent(r.cleanAnn.accuracy, 2)],
+        ['SNN operations per sample', `${r.energy.snn.meanSops.toFixed(1)} SOPs`],
+        ['ANN operations per sample', `${r.energy.ann.meanMacs.toFixed(0)} MACs`],
+        ['SNN idealized energy', `${r.energy.snn.meanEnergyPicojoules.toFixed(1)} pJ`],
+        ['ANN idealized energy', `${r.energy.ann.meanEnergyPicojoules.toFixed(1)} pJ`],
+        ['ANN / SNN energy ratio', `${r.energy.efficiencyRatio.toFixed(2)}x`],
+        ['Energy model', 'FP32 event-driven estimate (Horowitz ISSCC 2014): 4.6 pJ per MAC, 0.9 pJ per SOP']
+      ]
+    });
+  } else {
+    blocks.push({ title: 'SNN versus ANN energy proof', rows: [['Status', 'Train both models to measure energy.']] });
+  }
+
+  for (const block of blocks) {
+    const section = document.createElement('section');
+    section.className = 'print-sheet-block';
+    const heading = document.createElement('h3');
+    heading.textContent = block.title;
+    section.appendChild(heading);
+    const list = document.createElement('dl');
+    for (const [key, value] of block.rows) {
+      const dt = document.createElement('dt');
+      dt.textContent = key;
+      const dd = document.createElement('dd');
+      dd.textContent = value;
+      list.appendChild(dt);
+      list.appendChild(dd);
+    }
+    section.appendChild(list);
+    dom.printSheetBody.appendChild(section);
+  }
+}
+
+async function copyExperimentLink() {
+  const url = buildSimUrl(location.href, collectSettings());
+  try {
+    history.replaceState(null, '', `#sim=${encodeSimHash(collectSettings())}`);
+  } catch (error) {
+    // The address bar may reject the change; the clipboard copy below still carries the link.
+  }
+  try {
+    await navigator.clipboard.writeText(url);
+    confirmCopyLinkAction('Copied');
+    announce('Experiment link copied to the clipboard.');
+  } catch (error) {
+    confirmCopyLinkAction('Copy failed');
+    announce('Could not copy the link. It is in the address bar.');
+  }
+}
+
+function applySimHash(hash) {
+  const payload = readSimHash(hash);
+  if (payload === null) return false;
+  const settings = decodeSimHash(payload);
+  if (settings === null) {
+    showSettingsNotice('The experiment link could not be read, so the current settings were kept.');
+    return false;
+  }
+  appState.neuronModel = settings.neuronModel;
+  appState.hh = settings.hh;
+  appState.izh = settings.izh;
+  appState.stdp = settings.stdp;
+  appState.decoder = settings.decoder;
+  appState.theme = settings.theme;
+  appState.lastHH = null;
+  appState.lastHHParams = null;
+  appState.lastIzh = null;
+  syncControlsFromState();
+  renderBiophysics();
+  renderDecoderPreview();
+  renderLossPlot();
+  renderReport();
+  announce('Experiment link applied.');
+  return true;
+}
+
 function ensureDataset() {
   if (!appState.dataset) {
     appState.dataset = generateDataset({ samplesPerClass: 24 });
@@ -887,7 +1236,7 @@ function updateBusyControls() {
   dom.resetDecoder.disabled = appState.training;
   dom.encodingSelect.disabled = appState.training;
   dom.runDemo.disabled = appState.training || appState.demoRunning;
-  for (const button of [dom.saveButton, dom.bookmarkButton, dom.exportButton]) button.disabled = appState.demoRunning;
+  for (const button of [dom.saveButton, dom.bookmarkButton, dom.copyLinkButton, dom.exportButton]) button.disabled = appState.demoRunning;
 }
 
 async function trainBothModels() {
@@ -1378,6 +1727,11 @@ function syncControlsFromState() {
   dom.gK.value = appState.hh.gK;
   dom.gL.value = appState.hh.gL;
   dom.q10.value = appState.hh.q10;
+  dom.naBlockPct.value = appState.hh.naBlockPct;
+  dom.kBlockPct.value = appState.hh.kBlockPct;
+  document.querySelectorAll('input[name="doseChannel"]').forEach((input) => {
+    input.checked = input.value === appState.doseChannel;
+  });
   dom.izhRegime.value = appState.izh.regime;
   dom.izhCurrent.value = appState.izh.current;
   dom.stdpDt.value = appState.stdp.deltaT;
@@ -1396,7 +1750,9 @@ function syncControlsFromState() {
 
 // The bookmark in the address bar wins over the local save. Either one is used only after every value has been
 // checked against what the controls accept, so a damaged state cannot blank the lab or mislabel a sample.
+// A #sim= experiment link takes priority over both, since it is an explicit share action.
 function loadSettings() {
+  if (applySimHash(location.hash)) return;
   const bookmark = readStateHash(location.hash);
   const source = bookmark === null ? 'saved lab state' : 'bookmark';
   try {
@@ -1514,6 +1870,8 @@ function resetBiophysics() {
   appState.lastHH = null;
   appState.lastHHParams = null;
   appState.lastIzh = null;
+  appState.lastDoseResponse = null;
+  appState.doseChannel = 'na';
   syncControlsFromState();
   renderBiophysics();
   renderReport();
@@ -1577,8 +1935,20 @@ function wireEvents() {
     }
   });
   dom.bookmarkButton.addEventListener('click', bookmarkState);
+  dom.copyLinkButton.addEventListener('click', copyExperimentLink);
   dom.exportButton.addEventListener('click', exportReport);
   dom.printButton.addEventListener('click', () => window.print());
+  dom.printSheetButton.addEventListener('click', () => {
+    renderPrintLabSheet();
+    document.body.classList.add('printing-lab-sheet');
+    window.print();
+  });
+  window.addEventListener('afterprint', () => {
+    document.body.classList.remove('printing-lab-sheet');
+  });
+  window.addEventListener('hashchange', () => {
+    applySimHash(location.hash);
+  });
   dom.resetBiophysics.addEventListener('click', resetBiophysics);
   dom.trainBoth.addEventListener('click', trainBothModels);
   dom.runDemo.addEventListener('click', runGuidedDemo);
@@ -1626,6 +1996,14 @@ function wireEvents() {
   bindRange(dom.gK, 'hh.gK');
   bindRange(dom.gL, 'hh.gL');
   bindRange(dom.q10, 'hh.q10');
+  bindRange(dom.naBlockPct, 'hh.naBlockPct');
+  bindRange(dom.kBlockPct, 'hh.kBlockPct');
+  for (const input of document.querySelectorAll('input[name="doseChannel"]')) {
+    input.addEventListener('change', () => {
+      appState.doseChannel = input.value === 'k' ? 'k' : 'na';
+      renderDoseResponse();
+    });
+  }
   dom.izhRegime.addEventListener('change', () => {
     appState.izh.regime = dom.izhRegime.value;
     renderBioDebounced();

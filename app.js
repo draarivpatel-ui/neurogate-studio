@@ -37,6 +37,8 @@ import { createActionConfirmation } from './src/action_feedback.js';
 import {
   DOSE_CHANNELS,
   computeDoseResponse,
+  describeExtinctionThreshold,
+  doseAxisLabel,
   findExtinctionThreshold,
   summarizeDoseResponse
 } from './src/dose_response.js';
@@ -116,6 +118,7 @@ const dom = {
   dosePlot: $('dosePlot'),
   doseMeta: $('doseMeta'),
   doseThreshold: $('doseThreshold'),
+  doseQuickPresets: $('doseQuickPresets'),
   printLabSheet: $('printLabSheet'),
   printSheetBody: $('printSheetBody'),
   izhRegime: $('izhRegime'),
@@ -620,6 +623,7 @@ function renderBiophysics() {
   else renderIzhBench();
   renderSTDPBench();
   renderDoseResponse();
+  renderPrintLabSheet();
 }
 
 function renderHHBench() {
@@ -820,13 +824,15 @@ function snapToDoseBlock(blockPct) {
 function renderDoseResponse() {
   const channel = currentDoseChannel();
   const meta = DOSE_CHANNELS[channel];
+  const preset = HH_PRESETS[appState.hh.preset] || HH_PRESETS.healthy;
+  const presetKey = appState.hh.preset;
   const baseParams = currentHHParams();
   // The sweep starts from the preset factors with the live block sliders zeroed, so the curve
   // always spans the full 0% to 100% range for the selected channel regardless of slider position.
   const sweepBase = {
     ...baseParams,
-    naFactor: (HH_PRESETS[appState.hh.preset] || HH_PRESETS.healthy).naFactor,
-    kFactor: (HH_PRESETS[appState.hh.preset] || HH_PRESETS.healthy).kFactor
+    naFactor: preset.naFactor,
+    kFactor: preset.kFactor
   };
   const points = computeDoseResponse(sweepBase, { channel, duration: 90, dt: 0.01 });
   appState.lastDoseResponse = { channel, points };
@@ -834,9 +840,7 @@ function renderDoseResponse() {
   const currentBlock = currentDoseBlockPct();
 
   dom.doseMeta.textContent = `${meta.label} sweep, 0 to 100%`;
-  dom.doseThreshold.textContent = threshold === null
-    ? `${meta.label}: spikes persist even at 100% block. No extinction threshold in this range.`
-    : `${meta.label}: action potentials extinguish at ${threshold}% block (first dose with 0 spikes).`;
+  dom.doseThreshold.textContent = describeExtinctionThreshold(points, channel, presetKey, preset.label);
 
   clearNode(dom.dosePlot);
   const width = measuredPlotWidth(dom.dosePlot, 640);
@@ -844,10 +848,20 @@ function renderDoseResponse() {
   const margin = { top: 24, right: 52, bottom: 42, left: 56 };
   const innerW = width - margin.left - margin.right;
   const innerH = height - margin.top - margin.bottom;
+
+  // The SVG plot itself is the interactive slider (WCAG 2.5.5: the rendered box is far larger
+  // than 44x44 CSS px at every viewport). The 21 data dots are purely visual markers with
+  // pointer-events: none, so there are zero sub-44px interactive elements on mobile.
   const svg = svgElement('svg', {
     viewBox: `0 0 ${width} ${height}`,
-    role: 'img',
-    focusable: 'false'
+    role: 'slider',
+    tabindex: '0',
+    'aria-valuemin': '0',
+    'aria-valuemax': '100',
+    'aria-valuenow': String(currentBlock),
+    'aria-label': `${meta.label} dose selector. Use arrow keys or click and drag across the plot to set the block percentage.`,
+    class: 'dose-slider-svg',
+    focusable: 'true'
   });
   appendSvgTitle(svg, summarizeDoseResponse(points, channel));
 
@@ -863,6 +877,48 @@ function renderDoseResponse() {
   const sx = (x) => margin.left + ((x - xMin) / (xMax - xMin)) * innerW;
   const sySpikes = (y) => margin.top + (1 - y / maxSpikes) * innerH;
   const syV = (y) => margin.top + (1 - (y - yVMin) / (yVMax - yVMin || 1)) * innerH;
+
+  // Maps a pointer event's clientX to the nearest 5% block step in 0..100.
+  const blockFromPointer = (event) => {
+    const rect = svg.getBoundingClientRect();
+    const scaleX = width / rect.width;
+    const svgX = (event.clientX - rect.left) * scaleX;
+    const pct = ((svgX - margin.left) / innerW) * (xMax - xMin) + xMin;
+    return Math.min(100, Math.max(0, Math.round(pct / 5) * 5));
+  };
+
+  let dragging = false;
+  svg.addEventListener('pointerdown', (event) => {
+    dragging = true;
+    svg.setPointerCapture(event.pointerId);
+    snapToDoseBlock(blockFromPointer(event));
+    event.preventDefault();
+  });
+  svg.addEventListener('pointermove', (event) => {
+    if (!dragging) return;
+    snapToDoseBlock(blockFromPointer(event));
+  });
+  svg.addEventListener('pointerup', (event) => {
+    dragging = false;
+    if (svg.hasPointerCapture(event.pointerId)) svg.releasePointerCapture(event.pointerId);
+  });
+  svg.addEventListener('pointercancel', () => { dragging = false; });
+  svg.addEventListener('keydown', (event) => {
+    const step = event.shiftKey ? 25 : 5;
+    if (event.key === 'ArrowLeft' || event.key === 'ArrowDown') {
+      event.preventDefault();
+      snapToDoseBlock(currentDoseBlockPct() - step);
+    } else if (event.key === 'ArrowRight' || event.key === 'ArrowUp') {
+      event.preventDefault();
+      snapToDoseBlock(currentDoseBlockPct() + step);
+    } else if (event.key === 'Home') {
+      event.preventDefault();
+      snapToDoseBlock(0);
+    } else if (event.key === 'End') {
+      event.preventDefault();
+      snapToDoseBlock(100);
+    }
+  });
 
   for (const tick of niceTicks(0, 100, 6)) {
     const x = sx(tick);
@@ -889,8 +945,10 @@ function renderDoseResponse() {
   svg.appendChild(svgElement('line', { x1: margin.left, y1: margin.top, x2: margin.left, y2: height - margin.bottom, class: 'axis-line' }));
   svg.appendChild(svgElement('line', { x1: width - margin.right, y1: margin.top, x2: width - margin.right, y2: height - margin.bottom, class: 'axis-line' }));
 
-  // Extinction threshold marker.
-  if (threshold !== null) {
+  // Extinction threshold marker. When the baseline preset already silences the neuron at 0%
+  // additional block there is no extinction event to mark, so no line is drawn.
+  const alreadySilenced = points[0].spikeCount === 0 && presetKey !== 'healthy';
+  if (threshold !== null && !alreadySilenced) {
     const tx = sx(threshold);
     svg.appendChild(svgElement('line', {
       x1: tx, y1: margin.top, x2: tx, y2: height - margin.bottom,
@@ -922,20 +980,10 @@ function renderDoseResponse() {
     stroke: themeVar('--warning'), 'stroke-width': 2
   }));
 
-  // Interactive dose points: click or keyboard-activate to snap the live slider.
-  const dotGroup = svgElement('g', { role: 'group', 'aria-label': 'Dose points. Activate to snap the blocker slider.' });
+  // Dose points are decorative visual markers only. They carry no role, no tabindex, and
+  // pointer-events: none so they never count as sub-44px interactive targets on mobile.
+  const dotGroup = svgElement('g', { 'aria-hidden': 'true' });
   for (const point of points) {
-    const dot = svgElement('circle', {
-      cx: sx(point.blockPct),
-      cy: sySpikes(point.spikeCount),
-      r: 10,
-      fill: 'transparent',
-      stroke: 'none',
-      tabindex: '0',
-      role: 'button',
-      class: 'dose-point',
-      'aria-label': `${point.blockPct}% block: ${point.spikeCount} spikes, peak ${point.maxV.toFixed(1)} mV. Activate to snap slider.`
-    });
     const visible = svgElement('circle', {
       cx: sx(point.blockPct),
       cy: sySpikes(point.spikeCount),
@@ -943,17 +991,9 @@ function renderDoseResponse() {
       fill: themeVar('--accent'),
       stroke: themeVar('--surface'),
       'stroke-width': 1,
-      'pointer-events': 'none'
+      'pointer-events': 'none',
+      class: 'dose-point'
     });
-    const activate = () => snapToDoseBlock(point.blockPct);
-    dot.addEventListener('click', activate);
-    dot.addEventListener('keydown', (event) => {
-      if (event.key === 'Enter' || event.key === ' ') {
-        event.preventDefault();
-        activate();
-      }
-    });
-    dotGroup.appendChild(dot);
     dotGroup.appendChild(visible);
   }
   svg.appendChild(dotGroup);
@@ -972,7 +1012,7 @@ function renderDoseResponse() {
   }
 
   const xLabel = svgElement('text', { x: margin.left + innerW / 2, y: height - 4, 'text-anchor': 'middle', class: 'axis-text' });
-  xLabel.textContent = 'channel block (%)';
+  xLabel.textContent = doseAxisLabel(channel, presetKey, preset.label);
   svg.appendChild(xLabel);
   const yLabelLeft = svgElement('text', { x: 14, y: margin.top + innerH / 2, 'text-anchor': 'middle', class: 'axis-text', transform: `rotate(-90 14 ${margin.top + innerH / 2})` });
   yLabelLeft.textContent = 'spike count';
@@ -982,6 +1022,35 @@ function renderDoseResponse() {
   svg.appendChild(yLabelRight);
 
   dom.dosePlot.appendChild(svg);
+
+  // Keyboard-accessible row of 44x44px quick-dose preset buttons under the plot.
+  renderDoseQuickPresets(currentBlock);
+}
+
+const DOSE_QUICK_PRESET_STEPS = [0, 25, 50, 75, 100];
+
+function renderDoseQuickPresets(currentBlock) {
+  clearNode(dom.doseQuickPresets);
+  const channel = currentDoseChannel();
+  const meta = DOSE_CHANNELS[channel];
+  // Highlight the preset button nearest to the live slider value.
+  const nearest = DOSE_QUICK_PRESET_STEPS.reduce((best, step) =>
+    Math.abs(step - currentBlock) < Math.abs(best - currentBlock) ? step : best, DOSE_QUICK_PRESET_STEPS[0]);
+  for (const step of DOSE_QUICK_PRESET_STEPS) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'button secondary dose-quick-preset';
+    button.textContent = `${step}%`;
+    button.setAttribute('aria-label', `Set ${meta.label} to ${step}% block`);
+    if (step === nearest) {
+      button.classList.add('dose-quick-preset-active');
+      button.setAttribute('aria-pressed', 'true');
+    } else {
+      button.setAttribute('aria-pressed', 'false');
+    }
+    button.addEventListener('click', () => snapToDoseBlock(step));
+    dom.doseQuickPresets.appendChild(button);
+  }
 }
 
 function renderPrintLabSheet() {
@@ -1658,6 +1727,7 @@ function renderReport() {
     section.appendChild(list);
     dom.reportSummary.appendChild(section);
   }
+  renderPrintLabSheet();
 }
 
 function collectSettings() {
@@ -1942,6 +2012,12 @@ function wireEvents() {
     renderPrintLabSheet();
     document.body.classList.add('printing-lab-sheet');
     window.print();
+  });
+  // Native Cmd+P / Ctrl+P fires beforeprint without a button click. Populate the lab sheet and
+  // scope the print view to it so the one-page summary always renders, never an empty shell.
+  window.addEventListener('beforeprint', () => {
+    renderPrintLabSheet();
+    document.body.classList.add('printing-lab-sheet');
   });
   window.addEventListener('afterprint', () => {
     document.body.classList.remove('printing-lab-sheet');

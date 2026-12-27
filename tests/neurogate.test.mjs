@@ -57,6 +57,8 @@ import {
   DOSE_CHANNELS,
   DOSE_SWEEP_STEPS,
   computeDoseResponse,
+  describeExtinctionThreshold,
+  doseAxisLabel,
   findExtinctionThreshold,
   summarizeDoseResponse
 } from '../src/dose_response.js';
@@ -2104,10 +2106,20 @@ test('v10 UI: dose-response rendering uses safe DOM construction, never innerHTM
   assert.equal(/innerHTML/.test(renderFn), false, 'renderDoseResponse must not use innerHTML');
   assert.match(renderFn, /svgElement\(/, 'renderDoseResponse builds SVG via createElementNS');
   assert.match(renderFn, /textContent =/, 'renderDoseResponse sets text via textContent');
-  assert.match(renderFn, /addEventListener\('click'/, 'dose points are click-activatable');
-  assert.match(renderFn, /addEventListener\('keydown'/, 'dose points are keyboard-activatable');
-  assert.match(renderFn, /tabindex: '0'/, 'dose points are focusable');
-  assert.match(renderFn, /role: 'button'/, 'dose points expose button role');
+  // WCAG 2.5.5: the SVG plot itself is the interactive slider, not the tiny crowd of dots.
+  assert.match(renderFn, /role: 'slider'/, 'the SVG plot exposes slider role');
+  assert.match(renderFn, /tabindex: '0'/, 'the SVG plot is focusable');
+  assert.match(renderFn, /'aria-valuemin': '0'/, 'slider exposes aria-valuemin');
+  assert.match(renderFn, /'aria-valuemax': '100'/, 'slider exposes aria-valuemax');
+  assert.match(renderFn, /'aria-valuenow': String\(currentBlock\)/, 'slider exposes aria-valuenow');
+  assert.match(renderFn, /addEventListener\('pointerdown'/, 'SVG plot handles pointerdown for click/drag');
+  assert.match(renderFn, /addEventListener\('pointermove'/, 'SVG plot handles pointermove for drag');
+  assert.match(renderFn, /addEventListener\('keydown'/, 'SVG plot handles keyboard arrows');
+  // The 21 data dots are decorative only: no role, no tabindex, pointer-events none.
+  assert.equal(/role: 'button'/.test(renderFn), false, 'dose dots must not expose button role (WCAG 2.5.5)');
+  assert.equal(/tabindex: '0',\s*\n\s*role:/.test(renderFn), false, 'dose dots must not be focusable (WCAG 2.5.5)');
+  assert.match(renderFn, /'pointer-events': 'none'/, 'dose dots are pointer-events none');
+  assert.match(renderFn, /'aria-hidden': 'true'/, 'dose dot group is aria-hidden');
 });
 
 test('v10 UI: print lab sheet is hidden on screen and shown only when printing the lab sheet', () => {
@@ -2154,4 +2166,130 @@ test('v10 UI: sw.js precaches the new v10 modules', () => {
   const sw = readFileSync(join(root, 'sw.js'), 'utf8');
   assert.match(sw, /'src\/dose_response\.js'/);
   assert.match(sw, /'src\/sim_hash\.js'/);
+});
+
+// NeuroGate Studio v10 review fixes: WCAG 2.5.5 touch targets, native Cmd+P print sheet,
+// and scientifically clear TTX/TEA preset dose-response labeling.
+
+test('P1 FIX: dose-response SVG is a slider and the 21 dots are non-interactive (WCAG 2.5.5)', () => {
+  const js = readFileSync(join(root, 'app.js'), 'utf8');
+  const renderFn = js.slice(js.indexOf('function renderDoseResponse('), js.indexOf('const DOSE_QUICK_PRESET_STEPS'));
+  // The SVG plot container is the single interactive slider, well over 44x44px at every viewport.
+  assert.match(renderFn, /role: 'slider'/);
+  assert.match(renderFn, /tabindex: '0'/);
+  assert.match(renderFn, /'aria-valuemin': '0'/);
+  assert.match(renderFn, /'aria-valuemax': '100'/);
+  assert.match(renderFn, /'aria-valuenow': String\(currentBlock\)/);
+  assert.match(renderFn, /addEventListener\('pointerdown'/);
+  assert.match(renderFn, /addEventListener\('pointermove'/);
+  assert.match(renderFn, /addEventListener\('pointerup'/);
+  assert.match(renderFn, /addEventListener\('keydown'/);
+  assert.match(renderFn, /ArrowLeft/);
+  assert.match(renderFn, /ArrowRight/);
+  assert.match(renderFn, /Math\.round\(pct \/ 5\) \* 5/, 'pointer x maps to the nearest 5% step');
+  // Zero sub-44px interactive elements: the dots carry no role, no tabindex, pointer-events none.
+  assert.equal(/role: 'button'/.test(renderFn), false, 'no button role on tiny dots');
+  assert.match(renderFn, /'aria-hidden': 'true'/, 'dot group is hidden from assistive tech');
+  assert.match(renderFn, /'pointer-events': 'none'/, 'dots are pointer-events none');
+});
+
+test('P1 FIX: quick-dose preset buttons are 44x44px minimum and update the live slider', () => {
+  const js = readFileSync(join(root, 'app.js'), 'utf8');
+  const css = readFileSync(join(root, 'styles.css'), 'utf8');
+  const html = readFileSync(join(root, 'index.html'), 'utf8');
+  assert.match(html, /id="doseQuickPresets" class="dose-quick-presets" role="group" aria-label="Quick dose presets"/);
+  assert.match(js, /const DOSE_QUICK_PRESET_STEPS = \[0, 25, 50, 75, 100\]/);
+  assert.match(js, /function renderDoseQuickPresets\(currentBlock\)/);
+  assert.match(js, /button\.className = 'button secondary dose-quick-preset'/);
+  assert.match(js, /button\.addEventListener\('click', \(\) => snapToDoseBlock\(step\)\)/);
+  assert.match(js, /dose-quick-preset-active/, 'active/nearest preset is highlighted');
+  assert.match(js, /aria-pressed/, 'preset buttons expose aria-pressed');
+  const presetRule = css.slice(css.indexOf('.dose-quick-preset {')).split('}')[0];
+  assert.match(presetRule, /min-width: 44px/, 'preset buttons are at least 44px wide');
+  assert.match(presetRule, /min-height: 44px/, 'preset buttons are at least 44px tall');
+});
+
+test('P2 FIX: beforeprint populates the lab sheet for native Cmd+P, afterprint cleans up', () => {
+  const js = readFileSync(join(root, 'app.js'), 'utf8');
+  assert.match(js, /window\.addEventListener\('beforeprint', \(\) => \{\s*renderPrintLabSheet\(\);\s*document\.body\.classList\.add\('printing-lab-sheet'\);\s*\}\)/);
+  assert.match(js, /window\.addEventListener\('afterprint', \(\) => \{\s*document\.body\.classList\.remove\('printing-lab-sheet'\);\s*\}\)/);
+  // The print sheet is also populated on every biophysics and report render so it is never empty.
+  const bioFn = js.slice(js.indexOf('function renderBiophysics('), js.indexOf('function renderHHBench('));
+  assert.match(bioFn, /renderPrintLabSheet\(\)/, 'renderBiophysics keeps the print sheet populated');
+  const reportFn = js.slice(js.indexOf('function renderReport('), js.indexOf('function collectSettings('));
+  assert.match(reportFn, /renderPrintLabSheet\(\)/, 'renderReport keeps the print sheet populated');
+});
+
+test('P2 FIX: non-healthy presets label the dose axis and baseline-silenced state clearly', () => {
+  const js = readFileSync(join(root, 'app.js'), 'utf8');
+  const html = readFileSync(join(root, 'index.html'), 'utf8');
+  // The axis label helper distinguishes healthy from preset baselines.
+  assert.match(js, /doseAxisLabel\(channel, presetKey, preset\.label\)/);
+  assert.match(js, /describeExtinctionThreshold\(points, channel, presetKey, preset\.label\)/);
+  // The extinction marker is suppressed when the baseline already silences the neuron.
+  assert.match(js, /const alreadySilenced = points\[0\]\.spikeCount === 0 && presetKey !== 'healthy'/);
+  assert.match(js, /if \(threshold !== null && !alreadySilenced\)/);
+});
+
+test('P2 FIX: describeExtinctionThreshold reports baseline-silenced vs extinction clearly', () => {
+  // Healthy preset with a real extinction threshold keeps the exact "extinction N%" wording.
+  const healthyPoints = [
+    { blockPct: 0, spikeCount: 8, maxV: 40 },
+    { blockPct: 50, spikeCount: 3, maxV: 20 },
+    { blockPct: 75, spikeCount: 0, maxV: -20 },
+    { blockPct: 100, spikeCount: 0, maxV: -40 }
+  ];
+  const healthyText = describeExtinctionThreshold(healthyPoints, 'na', 'healthy', 'Healthy');
+  assert.match(healthyText, /extinguish at 75% block/, 'healthy preset reports the exact extinction threshold');
+  assert.equal(healthyText.includes('Already silenced'), false, 'healthy preset never claims baseline silencing');
+
+  // TTX preset already silenced at 0% additional block: no misleading "extinction 0%".
+  const ttxPoints = [
+    { blockPct: 0, spikeCount: 0, maxV: -55 },
+    { blockPct: 50, spikeCount: 0, maxV: -60 },
+    { blockPct: 100, spikeCount: 0, maxV: -65 }
+  ];
+  const ttxText = describeExtinctionThreshold(ttxPoints, 'na', 'ttx', 'TTX (88% Na+ block)');
+  assert.match(ttxText, /Already silenced by TTX \(88% Na\+ block\) baseline \(0 spikes at 0% extra block\)/);
+  assert.equal(ttxText.includes('extinction 0%'), false, 'never reports a confusing extinction 0%');
+
+  // TEA preset still firing at 0% but extinguished later: normal threshold wording.
+  const teaPoints = [
+    { blockPct: 0, spikeCount: 5, maxV: 35 },
+    { blockPct: 80, spikeCount: 0, maxV: -10 },
+    { blockPct: 100, spikeCount: 0, maxV: -20 }
+  ];
+  const teaText = describeExtinctionThreshold(teaPoints, 'k', 'tea', 'TEA (65% K+ block)');
+  assert.match(teaText, /extinguish at 80% block/);
+
+  // Spikes persisting at 100% block.
+  const persistent = describeExtinctionThreshold(
+    [{ blockPct: 0, spikeCount: 3, maxV: 30 }, { blockPct: 100, spikeCount: 1, maxV: 10 }],
+    'k', 'healthy', 'Healthy'
+  );
+  assert.match(persistent, /spikes persist even at 100% block/);
+
+  // Empty sweep.
+  assert.equal(describeExtinctionThreshold([], 'na', 'healthy', 'Healthy'), 'TTX Na+ block: no sweep data.');
+});
+
+test('P2 FIX: doseAxisLabel distinguishes healthy from preset baselines', () => {
+  assert.equal(doseAxisLabel('na', 'healthy', 'Healthy'), 'Na+ channel block (%)');
+  assert.equal(doseAxisLabel('k', 'healthy', 'Healthy'), 'K+ channel block (%)');
+  assert.equal(
+    doseAxisLabel('na', 'ttx', 'TTX (88% Na+ block)'),
+    'Additional Na+ block on top of TTX (88% Na+ block) preset (%)'
+  );
+  assert.equal(
+    doseAxisLabel('k', 'tea', 'TEA (65% K+ block)'),
+    'Additional K+ block on top of TEA (65% K+ block) preset (%)'
+  );
+});
+
+test('P1 FIX: print styles hide the quick-dose preset row', () => {
+  const css = readFileSync(join(root, 'styles.css'), 'utf8');
+  const printStart = css.indexOf('@media print {');
+  assert.ok(printStart !== -1);
+  const printCss = css.slice(printStart);
+  assert.match(printCss, /\.dose-quick-presets \{[\s\S]*?display: none !important/, 'quick presets are hidden in print');
 });

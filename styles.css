@@ -1033,13 +1033,39 @@ code {
   min-height: 250px;
 }
 
-.dose-point {
-  cursor: pointer;
+.dose-slider-svg {
+  cursor: crosshair;
+  touch-action: none;
+  border-radius: 8px;
 }
 
-.dose-point:focus-visible {
+.dose-slider-svg:focus-visible {
   outline: 3px solid var(--focus);
   outline-offset: 2px;
+}
+
+.dose-point {
+  pointer-events: none;
+}
+
+.dose-quick-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 10px 16px 0;
+}
+
+.dose-quick-preset {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 8px 14px;
+  font-variant-numeric: tabular-nums;
+}
+
+.dose-quick-preset-active {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+  font-weight: 700;
 }
 
 .dose-threshold-label {
@@ -1532,6 +1558,10 @@ code {
   }
 
   .dose-channel-switch {
+    display: none !important;
+  }
+
+  .dose-quick-presets {
     display: none !important;
   }
 }

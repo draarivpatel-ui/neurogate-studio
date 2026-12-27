@@ -49,6 +49,36 @@ export function findExtinctionThreshold(points) {
   return null;
 }
 
+// Returns the x-axis label for the dose-response plot. On a non-healthy preset the sweep applies
+// additional block on top of the preset baseline, so the axis says so explicitly.
+export function doseAxisLabel(channel, presetKey = 'healthy', presetLabel = 'Healthy') {
+  const meta = DOSE_CHANNELS[channel] || DOSE_CHANNELS.na;
+  const ion = channel === 'k' ? 'K+' : 'Na+';
+  if (presetKey === 'healthy') return `${ion} channel block (%)`;
+  return `Additional ${ion} block on top of ${presetLabel} preset (%)`;
+}
+
+// Describes the extinction threshold in a way that is scientifically clear about the baseline.
+// When the neuron is already silenced at 0% additional block (for example the 88% TTX preset),
+// the sweep cannot show an extinction event, so the message says so instead of reporting a
+// misleading "extinction 0%". The healthy preset keeps the exact "extinction N%" wording.
+export function describeExtinctionThreshold(points, channel, presetKey = 'healthy', presetLabel = 'Healthy') {
+  const meta = DOSE_CHANNELS[channel] || DOSE_CHANNELS.na;
+  if (!Array.isArray(points) || points.length === 0) {
+    return `${meta.label}: no sweep data.`;
+  }
+  const threshold = findExtinctionThreshold(points);
+  const first = points[0];
+  const alreadySilenced = first.spikeCount === 0;
+  if (alreadySilenced && presetKey !== 'healthy') {
+    return `Already silenced by ${presetLabel} baseline (0 spikes at 0% extra block).`;
+  }
+  if (threshold === null) {
+    return `${meta.label}: spikes persist even at 100% block. No extinction threshold in this range.`;
+  }
+  return `${meta.label}: action potentials extinguish at ${threshold}% block (first dose with 0 spikes).`;
+}
+
 // A compact text summary of a dose-response sweep for the print sheet and aria labels.
 export function summarizeDoseResponse(points, channel) {
   const meta = DOSE_CHANNELS[channel] || DOSE_CHANNELS.na;

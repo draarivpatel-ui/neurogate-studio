@@ -14,7 +14,7 @@ https://aariv.xyz/neurogate-studio/
 
 ## Demo Video
 
-https://youtu.be/eBc9BasYj8Q
+https://youtu.be/YMkPDr59e1U
 
 ## Repository
 

@@ -1265,7 +1265,7 @@ test('documents cover impact, the live demo, AI disclosure, and contain no em or
     const text = readFileSync(join(root, file), 'utf8');
     assert.match(text, /^## Potential Impact$/m);
     assert.ok(text.includes('https://aariv.xyz/neurogate-studio/'));
-    assert.ok(text.includes('https://youtu.be/eBc9BasYj8Q'));
+    assert.ok(text.includes('https://youtu.be/YMkPDr59e1U'));
     assert.ok(text.includes('https://github.com/draarivpatel-ui/neurogate-studio'));
     assert.match(text, /AI coding assistance under human direction/);
     assert.equal(/[Dd]evin|[Cc]laude|[Oo]pus|[Ss][Ww][Ee]-2/.test(text), false, `${file} contains a model name`);

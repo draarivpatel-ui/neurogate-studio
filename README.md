@@ -6,7 +6,7 @@ The application is educational. Every waveform and spike train is synthetic, gen
 
 Try it live at https://aariv.xyz/neurogate-studio/
 
-Demo video: https://youtu.be/eBc9BasYj8Q
+Demo video: https://youtu.be/YMkPDr59e1U
 
 Repository: https://github.com/draarivpatel-ui/neurogate-studio
 

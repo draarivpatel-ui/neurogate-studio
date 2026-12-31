@@ -80,7 +80,7 @@ The lesion experiments make another lesson visible. High clean accuracy can hide
 
 ## Honest AI Tools and Authorship Disclosure
 
-This project was built with AI coding assistance under human direction. An AI coding agent generated the implementation, deterministic tests, documentation, visual interface, and this submission text, and later revised the noise test, the energy wording, the guided demo, the tests, and the documentation. The author reviewed and verified all changes. The generated behavior was checked through the deterministic Node test suite, and browser rendering was checked manually in the browser. No output is presented as a human clinical or experimental result. This disclosure is included in the application, the README, and the exported JSON lab report.
+AI coding tools wrote most of the code and tests. An AI coding agent generated the implementation, deterministic tests, documentation, visual interface, and this submission text, and later revised the noise test, the energy wording, the guided demo, the tests, and the documentation. The generated behavior was checked through the deterministic Node test suite, and browser rendering was checked manually in the browser. No output is presented as a human clinical or experimental result. This disclosure is included in the application, the README, and the exported JSON lab report.
 
 ## Educational and Non-Medical Boundary
 

@@ -1236,7 +1236,8 @@ test('educational and non-medical boundary is prominent in the HTML', () => {
 test('honest AI disclosure is present in the browser application', () => {
   const html = readFileSync(join(root, 'index.html'), 'utf8');
   assert.match(html, /Honest AI disclosure/);
-  assert.match(html, /AI coding assistance under human direction/);
+  assert.match(html, /AI coding tools wrote most of the code and tests\./);
+  assert.doesNotMatch(html, /under (?:solo )?human direction/i);
 });
 
 test('HTML includes semantic accessibility landmarks', () => {
@@ -1285,7 +1286,8 @@ test('documents cover impact, the live demo, AI disclosure, the current test cou
     assert.ok(text.includes('https://aariv.xyz/neurogate-studio/'));
     assert.ok(text.includes('https://youtu.be/YMkPDr59e1U'));
     assert.ok(text.includes('https://github.com/draarivpatel-ui/neurogate-studio'));
-    assert.match(text, /AI coding assistance under human direction/);
+    assert.match(text, /AI coding tools wrote most of the code and tests\./);
+    assert.doesNotMatch(text, /under (?:solo )?human direction/i);
     assert.equal(/[Dd]evin|[Cc]laude|[Oo]pus|[Ss][Ww][Ee]-2/.test(text), false, `${file} contains a model name`);
     assert.equal(/[\u2013\u2014]/.test(text), false, `${file} contains a dash`);
     assert.match(text, /190 deterministic tests/, `${file} should cite the current 190 test count`);
@@ -1659,10 +1661,10 @@ test('AUDIT FIX 5: 30 dB baseline is labeled near-clean, not simply Clean', () =
   assert.equal(js.includes("['ANN clean accuracy'"), false, 'old report label should be gone');
 });
 
-test('AUDIT FIX 6: service worker cache is bumped to neurogate-v11 with scoped cleanup preserved', () => {
+test('AUDIT FIX 6: service worker cache is bumped to neurogate-v12 with scoped cleanup preserved', () => {
   const sw = readFileSync(join(root, 'sw.js'), 'utf8');
-  assert.match(sw, /const CACHE_VERSION = 'neurogate-v11';/, 'cache version should be neurogate-v11');
-  assert.equal(/neurogate-v10/.test(sw), false, 'old neurogate-v10 cache name should be gone');
+  assert.match(sw, /const CACHE_VERSION = 'neurogate-v12';/, 'cache version should be neurogate-v12');
+  assert.equal(/neurogate-v11/.test(sw), false, 'old neurogate-v11 cache name should be gone');
   assert.match(sw, /const CACHE_PREFIX = 'neurogate-';/, 'cache prefix scoping should be preserved');
   assert.match(sw, /key\.startsWith\(CACHE_PREFIX\) && key !== CACHE_VERSION/, 'scoped cleanup of old neurogate caches should be preserved');
 });
@@ -1681,8 +1683,8 @@ test('AUDIT FIX 7: service worker caches only the app shell and falls back to in
 test('SW lifecycle: skipWaiting and clients.claim run inside waitUntil, cache.put is awaited, app-shell match ignores search', () => {
   const sw = readFileSync(join(root, 'sw.js'), 'utf8');
 
-  // Cache version is neurogate-v11.
-  assert.match(sw, /const CACHE_VERSION = 'neurogate-v11';/);
+  // Cache version is neurogate-v12.
+  assert.match(sw, /const CACHE_VERSION = 'neurogate-v12';/);
 
   // skipWaiting is chained inside install's event.waitUntil, never called bare.
   const installBlock = sw.slice(sw.indexOf("addEventListener('install'"), sw.indexOf("addEventListener('activate'"));
@@ -1863,10 +1865,10 @@ test('CC FIX 2: real micro and superscript unit symbols replace ASCII unit text 
   }
 });
 
-test('CC FIX 4: service worker cache version is neurogate-v11', () => {
+test('CC FIX 4: service worker cache version is neurogate-v12', () => {
   const sw = readFileSync(join(root, 'sw.js'), 'utf8');
-  assert.match(sw, /const CACHE_VERSION = 'neurogate-v11';/);
-  assert.equal(/neurogate-v10/.test(sw), false, 'old neurogate-v10 cache name should be gone');
+  assert.match(sw, /const CACHE_VERSION = 'neurogate-v12';/);
+  assert.equal(/neurogate-v11/.test(sw), false, 'old neurogate-v11 cache name should be gone');
 });
 
 // NeuroGate Studio v10: dose-response sweep, #sim= share links, and print lab sheet.

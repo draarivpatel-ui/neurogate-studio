@@ -164,7 +164,7 @@ Control settings are saved locally in `localStorage`. The bookmark action writes
 
 ## Honest AI disclosure
 
-This project was built with AI coding assistance under human direction. An AI coding agent generated the implementation, tests, documentation, and submission text, and later revised the noise test, energy wording, guided demo, tests, and documentation. The author reviewed and verified all changes. The project behavior is not left as an unsupported model claim. The deterministic `node --test` suite checks the physics, learning, energy arithmetic, and hygiene claims that can be verified in Node. Browser rendering and interaction are verified manually in the browser; the Node suite does not measure live browser behavior.
+AI coding tools wrote most of the code and tests. An AI coding agent generated the implementation, tests, documentation, and submission text, and later revised the noise test, energy wording, guided demo, tests, and documentation. The project behavior is not left as an unsupported model claim. The deterministic `node --test` suite checks the physics, learning, energy arithmetic, and hygiene claims that can be verified in Node. Browser rendering and interaction are verified manually in the browser; the Node suite does not measure live browser behavior.
 
 ## Safety and scientific limitations
 
